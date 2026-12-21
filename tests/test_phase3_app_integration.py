@@ -436,7 +436,7 @@ def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale
         assert window.add_to_cart_btn.isEnabled()
 
         before = dict(window.cart)
-        window.esp.setText("0.20")
+        window.esp_source.setText("Different documented ESP reference")
 
         assert not window.stale_banner.isHidden()
         assert not window.add_to_cart_btn.isEnabled()
