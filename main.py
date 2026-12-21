@@ -8512,7 +8512,7 @@ class App(QMainWindow):
         selection = item.get("diffuser_selection") or {}
         from airflow_utils import design_airflow_cfm
         from diffuser_calculator import (
-            get_catalog, option_key, rank_options, select_return_diffusers,
+            get_catalog, m_to_ft, option_key, rank_options, select_return_diffusers,
         )
         cfm = float(design_airflow_cfm(item) or 0.0)
         app_key = selection.get("app_key", "office_priv")
@@ -8628,6 +8628,19 @@ class App(QMainWindow):
                 placement["project_room_id"] = updated.project_room_id
                 placement["coordinate_space"] = "site"
 
+            screening = dict(room_data.get("air_distribution_screening") or {})
+            screening["project_room_id"] = updated.project_room_id
+            screening["system_id"] = sys_name
+            if geometry_changed:
+                screening["stale"] = True
+                screening["stale_reason"] = (
+                    f"Screening was calculated against geometry revision "
+                    f"{canonical.geometry_revision}; current revision is "
+                    f"{updated.geometry_revision}.")
+            else:
+                screening["stale"] = False
+                screening.pop("stale_reason", None)
+            room_data["air_distribution_screening"] = screening
             room_data["layout_stale"] = bool(
                 result.get("layout_stale") or geometry_changed)
             if geometry_changed:
@@ -8638,6 +8651,47 @@ class App(QMainWindow):
             item["canonical_room_id"] = updated.project_room_id
             item["cad_room_data"] = room_data
             item["floor_area_ft2"] = float(result["area_sqft"])
+            diffuser_selection = item.setdefault("diffuser_selection", {})
+            diffuser_selection["selected_option_key"] = (
+                result.get("selected_diffuser_option_key") or "")
+            diffuser_selection["selected_operating_point_signature"] = (
+                result.get("selected_operating_point_signature") or "")
+            diffuser_selection["air_distribution_screening"] = screening
+            diffuser_selection["layout_stale"] = room_data["layout_stale"]
+            diffuser_records = list(room_data.get("diffusers", []))
+            diffuser_selection["positions_m"] = [
+                (float(row["x_m"]), float(row["y_m"]))
+                for row in diffuser_records]
+            diffuser_selection["positions"] = [
+                (m_to_ft(float(row["x_m"])), m_to_ft(float(row["y_m"])))
+                for row in diffuser_records]
+            diffuser_selection["qty"] = len(diffuser_records)
+            if geometry_changed or room_data["layout_stale"]:
+                diffuser_selection["success"] = False
+                diffuser_selection["status"] = "stale_room_geometry_or_layout"
+            self.diff_canvas.positions = list(diffuser_selection["positions"])
+            if not geometry_changed and not room_data["layout_stale"]:
+                dependency = self.project_room_service.dependency_state(
+                    updated.project_room_id)["diffuser"]
+                revision = int(dependency["revision"]) + 1
+                placement_value = {
+                    "system_id": sys_name,
+                    "project_room_id": updated.project_room_id,
+                    "geometry_revision": updated.geometry_revision,
+                    "selected_option_key": diffuser_selection["selected_option_key"],
+                    "operating_point_signature": (
+                        diffuser_selection["selected_operating_point_signature"]),
+                    "diffusers": diffuser_records,
+                    "returns": room_data.get("returns", []),
+                }
+                self.project_room_service.record_dependency(
+                    updated.project_room_id, "diffuser", revision=revision,
+                    input_value=placement_value, result_value=placement_value,
+                    upstream={"geometry": updated.geometry_revision})
+                self.project_room_service.invalidate_dependencies(
+                    updated.project_room_id, source="diffuser",
+                    source_revision=revision,
+                    reason="CAD Room Studio diffuser/return layout changed.")
             self.diff_canvas.cad_room = room_data
             self.diff_width.blockSignals(True)
             self.diff_length.blockSignals(True)
