@@ -5894,13 +5894,13 @@ class App(QMainWindow):
             self.cart_dxf_btn.setEnabled(has)
         if n:
             self.lbl_cart_hint.setText(
-                f"🛒  {n} item(s) in cart — click “Export Cart” to save "
-                f"them all in one file."
+                f"🛒  {n} selection(s) in cart — each row may contain one unit "
+                f"or a reviewed multi-unit combination. Legacy entries remain unconfirmed."
             )
         else:
             self.lbl_cart_hint.setText(
-                "Add one model per system from the Results table, "
-                "then export them all in ONE file."
+                "Add a suitable unit or a reviewed multi-unit combination "
+                "for each system, then export the cart."
             )
 
     def _on_cart_selection(self):
