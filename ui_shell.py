@@ -1277,7 +1277,7 @@ def refresh_stale_banner(app):
     has_results = bool(table is not None and table.rowCount())
     sig = getattr(app, "_results_signature", None)
     current = bool(has_results and sig is not None and input_signature(app) == sig)
-    stale = bool(has_results and sig is not None and not current)
+    stale = bool(has_results and not current)
     banner = getattr(app, "stale_banner", None)
     if banner is not None:
         banner.setVisible(stale)
