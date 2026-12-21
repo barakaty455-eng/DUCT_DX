@@ -221,7 +221,8 @@ class CADRoomStudioDialog(QDialog):
             self.reject()
 
     def _save_designer_draft(self):
-        self._on_designer_accepted()
+        if self._designer is not None:
+            self._designer.accept()
 
     def _on_designer_accepted(self):
         if self._designer is None or self.project_room is None:
