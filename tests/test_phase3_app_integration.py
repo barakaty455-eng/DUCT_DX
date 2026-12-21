@@ -602,9 +602,21 @@ def test_selection_cart_displays_airflow_confirmation_and_override_provenance(qa
         assert "Engineering Confirmation" in headers
         assert "Manual Review Reason" in headers
         row = 0
-        assert window.cart_table.item(row, headers.index("Available Unit Airflow (CFM)")).text() == "Unknown / unverified"
-        assert window.cart_table.item(row, headers.index("Engineering Confirmation")).text() == "Unconfirmed"
-        assert window.cart_table.item(row, headers.index("Manual Review Reason")).text() == "Operating points require review"
+        assert (
+            window.cart_table.item(
+                row, headers.index("Available Unit Airflow (CFM)")
+            ).text() == "Unknown / unverified"
+        )
+        assert (
+            window.cart_table.item(
+                row, headers.index("Engineering Confirmation")
+            ).text() == "Unconfirmed"
+        )
+        assert (
+            window.cart_table.item(
+                row, headers.index("Manual Review Reason")
+            ).text() == "Operating points require review"
+        )
     finally:
         window.close()
 
