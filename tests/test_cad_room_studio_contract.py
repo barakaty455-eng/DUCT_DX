@@ -1,0 +1,126 @@
+"""Canonical identity, site-unit, and save/reopen contracts for CAD Room Studio."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from integration.cad_room_studio_dialog import CADRoomStudioDialog
+from integration.project_room_service import ProjectRoomService, RoomCandidate
+from room_designer import (
+    DiffuserPlacement,
+    OutdoorUnitPlacement,
+    Room,
+    Wall,
+)
+
+
+def _candidate(*, height=3.2):
+    return RoomCandidate(
+        candidate_id="cad-room-handle-100",
+        name="Conference Room",
+        exterior_polygon_m=((0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0)),
+        source="CADViewer",
+        source_drawing="office-plan.dxf",
+        source_identifiers={"handle": "100"},
+        source_layers=("A-WALL",),
+        ceiling_height_m=height,
+    )
+
+
+def test_canonical_room_id_exists_before_designer_room_data_is_built():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    assert accepted.ok
+    assert len(accepted.accepted) == 1
+
+    canonical = accepted.accepted[0]
+    room_data = CADRoomStudioDialog._room_data(canonical)
+
+    assert room_data["canonical_room_id"] == canonical.project_room_id
+    assert room_data["geometry_revision"] == canonical.geometry_revision
+    assert room_data["height"] == pytest.approx(3.2)
+    assert len(room_data["walls"]) == 4
+
+
+def test_missing_ceiling_height_blocks_designer_start_instead_of_using_2_8m():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(height=None),))
+    assert accepted.ok
+    with pytest.raises(ValueError, match="Ceiling height is missing"):
+        CADRoomStudioDialog._room_data(accepted.accepted[0])
+
+
+def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
+    room_id = "canonical-room-001"
+    outdoor = OutdoorUnitPlacement(
+        x_m=42.5,
+        y_m=-18.0,
+        rotation_deg=90.0,
+        system_id="G01",
+        project_room_id=room_id,
+        component_id="outdoor-component-001",
+    )
+    diffuser = DiffuserPlacement(
+        tag="D1",
+        x_m=2.0,
+        y_m=2.0,
+        throw_t50_m=3.1,
+        throw_basis="manufacturer_verified",
+        diffuser_option_key="catalog:option-123",
+        diffuser_operating_point_signature="catalog:option-123|CFM=450",
+        canonical_room_id=room_id,
+        geometry_revision=4,
+    )
+    room = Room(
+        name="Conference Room",
+        canonical_room_id=room_id,
+        geometry_revision=4,
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0), Wall(4.0, 90.0),
+            Wall(6.0, 180.0), Wall(4.0, 270.0),
+        ],
+        diffusers=[diffuser],
+        outdoor_units=[outdoor],
+        air_distribution_screening={
+            "status": "screened",
+            "coverage_status": "requires_validation",
+            "geometry_revision": 4,
+            "diffuser_option_key": "catalog:option-123",
+            "operating_point_signature": "catalog:option-123|CFM=450",
+        },
+    )
+
+    restored = Room.from_dict(room.to_dict())
+    assert len(restored.outdoor_units) == 1
+    saved = restored.outdoor_units[0]
+    assert saved.component_id == "outdoor-component-001"
+    assert saved.system_id == "G01"
+    assert saved.project_room_id == room_id
+    assert saved.x_m == pytest.approx(42.5)
+    assert saved.y_m == pytest.approx(-18.0)
+    assert saved.x_m > 6.0  # deliberately outside the room footprint
+    assert restored.diffusers[0].diffuser_option_key == "catalog:option-123"
+    assert restored.diffusers[0].diffuser_operating_point_signature == (
+        "catalog:option-123|CFM=450")
+    assert restored.air_distribution_screening["geometry_revision"] == 4
+
+
+def test_project_registry_save_restore_keeps_room_identity_and_system_relation():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    room_id = accepted.accepted[0].project_room_id
+
+    persisted = service.to_dict()
+    reopened = ProjectRoomService()
+    reopened.restore_dict(persisted)
+
+    restored = reopened.find_room(room_id)
+    assert restored is not None
+    assert restored.project_room_id == room_id
+    assert restored.system_id == "G01"
+    assert restored.ceiling_height_m == pytest.approx(3.2)
