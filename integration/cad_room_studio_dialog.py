@@ -97,10 +97,15 @@ class CADRoomStudioDialog(QDialog):
                 "angle": math.degrees(math.atan2(
                     end[1] - start[1], end[0] - start[0])) % 360.0,
             })
-        if (previous
+        if (project_room.ceiling_height_m is not None
+                and previous
                 and previous.get("canonical_room_id") == project_room.project_room_id
                 and previous.get("geometry_revision") == project_room.geometry_revision
-                and previous.get("height") is not None):
+                and previous.get("height") is not None
+                and math.isclose(
+                    float(previous["height"]),
+                    float(project_room.ceiling_height_m),
+                    rel_tol=0.0, abs_tol=1e-8)):
             data = dict(previous)
             data.update({
                 "name": project_room.name,
