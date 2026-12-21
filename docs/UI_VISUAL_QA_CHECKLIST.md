@@ -56,6 +56,7 @@ Run these checks on the real desktop UI after the automated Qt suite passes.
 - [ ] Change any capacity, sensible load, heating load, airflow, ESP value, ESP source/reference, sound, catalog, phase, outdoor temperature, fan speed, margin, or ceiling input after search: stale banner appears and every action that consumes old results is disabled.
 - [ ] Attempt Add Selected, Add Best Match, Combine Units, and Export after changing inputs: each backend action rejects stale results even if invoked directly.
 - [ ] Search again: stale banner clears and actions are re-enabled only for valid current results.
+- [ ] Sort columns after changing requirements: sorting does not refresh the cached result signature or re-enable stale actions.
 - [ ] Sort columns and select rows: selected model identity remains correct; multi-row selection does not silently add only the first row.
 - [ ] Combine one row: default quantity is 2; changing quantity updates totals immediately.
 - [ ] Combine several rows: each quantity is independent; setting every quantity to zero disables Add Combination.
