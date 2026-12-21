@@ -3350,6 +3350,7 @@ class App(QMainWindow):
     def _restore_cad_drawing_sources(raw_sources):
         """Rebuild only CAD contexts whose persisted source fingerprint still matches."""
         from hashlib import sha256
+        from duct_design.cad.io import import_dxf
 
         from integration.referential_integrity import CadDrawingContext
 
@@ -8516,7 +8517,6 @@ class App(QMainWindow):
         from hashlib import sha256
         from uuid import uuid4
 
-        from duct_design.cad.io import import_dxf
         from integration.cad_relationship_adapters import CadDrawingIdentity
         from integration.cad_room_synchronization import (
             CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
