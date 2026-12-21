@@ -150,3 +150,4 @@ class Drawing:
     polylines: list = field(default_factory=list)
     texts: list = field(default_factory=list)
     unit_scale: float = 0.001
+    unit_metadata_present: bool = False
