@@ -1210,15 +1210,58 @@ def input_signature(app):
 
 
 def refresh_stale_banner(app):
-    """Show the 'Inputs changed' banner while the visible results were
-    computed from different inputs than the ones now in the form."""
-    banner = getattr(app, "stale_banner", None)
-    if banner is None:
-        return
+    """Keep every legacy-result action synchronized with the result signature."""
+    table = getattr(app, "table", None)
+    has_results = bool(table is not None and table.rowCount())
     sig = getattr(app, "_results_signature", None)
-    stale = (sig is not None and app.table.rowCount() > 0
-             and input_signature(app) != sig)
-    banner.setVisible(stale)
+    current = bool(has_results and sig is not None and input_signature(app) == sig)
+    stale = bool(has_results and sig is not None and not current)
+    banner = getattr(app, "stale_banner", None)
+    if banner is not None:
+        banner.setVisible(stale)
+
+    selected = table.selectionModel().selectedRows() if table is not None else []
+    selected_suitable = bool(selected) and all(
+        (table.item(index.row(), 0) is not None
+         and table.item(index.row(), 0).text() in {"⭐ BEST MATCH", "SUITABLE"})
+        for index in selected
+    )
+    single_suitable = len(selected) == 1 and selected_suitable
+    for name, enabled in (
+        ("add_to_cart_btn", current and single_suitable),
+        ("combine_btn", current and selected_suitable),
+        ("add_best_btn", current and any(
+            table.item(row, 0) is not None
+            and table.item(row, 0).text() in {"⭐ BEST MATCH", "SUITABLE"}
+            for row in range(table.rowCount())
+        ) if table is not None else False),
+        ("export", current),
+    ):
+        widget = getattr(app, name, None)
+        if widget is not None:
+            widget.setEnabled(bool(enabled))
+    best_card = getattr(app, "best_card", None)
+    if best_card is not None:
+        best_card.setEnabled(current)
+    return current
+
+
+def connect_result_input_watchers(app):
+    """Refresh stale-result gating immediately when any search input changes."""
+    widgets = (
+        app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
+        app.ceiling_void, app.ceiling_clear, app.drain_run,
+        app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed,
+        app.capm, app.afm, app.safm, app.ceiling_enforce,
+    )
+    for widget in widgets:
+        signal = (
+            widget.valueChanged if hasattr(widget, "valueChanged") else
+            widget.toggled if hasattr(widget, "toggled") else
+            widget.currentTextChanged if hasattr(widget, "currentTextChanged") else
+            widget.textChanged
+        )
+        signal.connect(lambda *_args, app=app: refresh_stale_banner(app))
 
 
 def _search_now(app):
@@ -1835,6 +1878,7 @@ def _build_equipment_page(app):
     _sb.addWidget(_btn("Search again (F5)", None, lambda: _search_now(app)))
     app.stale_banner.setVisible(False)
     sv.addWidget(app.stale_banner)
+    connect_result_input_watchers(app)
 
     app.best_card = BestMatchCard(app._add_best_match)
     sv.addWidget(app.best_card)
@@ -1846,6 +1890,7 @@ def _build_equipment_page(app):
 
     sv.addWidget(_label("OTHER SUITABLE UNITS", "section"))
     app.table = _configure_table(QTableWidget())
+    app.table.setSelectionMode(QTableWidget.ExtendedSelection)
     app.table.setWordWrap(False)
     app.table.itemSelectionChanged.connect(app._on_row_selected)
     app.table.itemDoubleClicked.connect(lambda *_: _show_details(app))
@@ -1858,7 +1903,10 @@ def _build_equipment_page(app):
     _hh.sectionClicked.connect(app._on_result_header_clicked)
     sv.addWidget(app.table, 1)
 
-    app.selected_label = QLabel("Click a row to select a model — Ctrl+click several rows to combine units — double-click for details")
+    app.selected_label = QLabel(
+        "Select one suitable row to add it, or Ctrl/⌘+click multiple suitable "
+        "rows and choose Combine Units. Double-click for details."
+    )
     app.selected_label.setStyleSheet(f"color:{C_MUTED};font-style:italic;background:transparent;")
     app.selected_label.setWordWrap(True)
     sv.addWidget(app.selected_label)
@@ -1870,8 +1918,12 @@ def _build_equipment_page(app):
     app.add_best_btn = _btn("⭐ Add Best Match", "warning", app._add_best_match,
                             "Pick the best suitable row automatically and add it.")
     app.add_best_btn.setEnabled(False)
-    app.combine_btn = _btn("⊕ Combine Units…", "secondary", app._combine_units,
-                           "Ctrl+click several rows (or one row for 2× the same model), then combine them to cover the load together.")
+    app.combine_btn = _btn(
+        "⊕ Combine Units…", "secondary", app._combine_units,
+        "Select one or more suitable rows. Set quantities and review combined "
+        "capacity, sensible capacity, airflow, fan speed and ESP compatibility."
+    )
+    app.combine_btn.setEnabled(False)
     app.export = _btn("💾 Export Results", "secondary", app.export_report,
                       "Export the current results table (format chosen on the Reports page).")
     app.export.setEnabled(False)
