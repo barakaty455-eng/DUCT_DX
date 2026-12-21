@@ -802,20 +802,22 @@ class CombineUnitsDialog(QDialog):
         self.units, self.req = units, req
         catalogs = {str(unit.get("catalog") or "") for unit in units}
         supplies = {str(unit.get("power") or "") for unit in units if unit.get("power")}
+        all_power_known = all(bool(unit.get("power")) for unit in units)
         unsuitable = [
             str(unit.get("model") or "Unknown")
             for unit in units
             if unit.get("status") not in {"⭐ BEST MATCH", "SUITABLE"}
         ]
         self.selection_valid = (
-            bool(units) and len(catalogs) == 1 and len(supplies) <= 1
-            and not unsuitable
+            bool(units) and len(catalogs) == 1 and len(supplies) == 1
+            and all_power_known and not unsuitable
         )
         self.validation_message = (
             "Remove NOT SUITABLE rows before combining: " + ", ".join(unsuitable)
             if unsuitable else
-            "Select candidates from one catalog family and a consistent power supply."
-            if len(catalogs) != 1 or len(supplies) > 1 else ""
+            "Select candidates from one catalog family with a known, consistent "
+            "power-supply specification."
+            if len(catalogs) != 1 or len(supplies) != 1 or not all_power_known else ""
         )
         v = QVBoxLayout(self)
         v.addWidget(_label("COMBINE UNITS", "section"))
@@ -829,7 +831,7 @@ class CombineUnitsDialog(QDialog):
             v.addWidget(warning)
 
         heads = ["Model", "Catalog", "Qty", "Cooling (Btu/hr)", "Sensible (Btu/hr)",
-                 "Airflow (CFM)", "EER", "Status"]
+                 "Heating (Btu/hr)", "Airflow (CFM)", "EER", "Status"]
         self.tbl = _configure_table(QTableWidget(len(units), len(heads)), stretch_last=True)
         self.tbl.setHorizontalHeaderLabels(heads)
         self.tbl.setSelectionMode(QTableWidget.NoSelection)
@@ -838,6 +840,7 @@ class CombineUnitsDialog(QDialog):
         for r, u in enumerate(units):
             vals = [u["model"], u["catalog"], None, f"{u['cap']:,.0f}",
                     f"{u['sens']:,.0f}" if u["sens"] else "—",
+                    f"{u['heat']:,.0f}" if u["heat"] else "—",
                     f"{u['flow']:,.0f}" if u["flow"] else "—",
                     f"{u['eer']:.2f}" if u["eer"] else "—", u["status"]]
             for c, val in enumerate(vals):
@@ -884,6 +887,7 @@ class CombineUnitsDialog(QDialog):
         return {
             "cap": sum(u["qty"] * u["cap"] for u in us),
             "sens": sum(u["qty"] * u["sens"] for u in us),
+            "heat": sum(u["qty"] * u["heat"] for u in us),
             "flow": sum(u["qty"] * u["flow"] for u in us),
             "n": sum(u["qty"] for u in us),
         }
@@ -900,11 +904,13 @@ class CombineUnitsDialog(QDialog):
         t = self.totals()
         lines = [self._check("Cooling capacity", self.req["total"], t["cap"]),
                  self._check("Sensible capacity", self.req["sens"], t["sens"]),
+                 self._check("Heating capacity", self.req.get("heat", 0), t["heat"]),
                  self._check("Airflow", self.req["cfm"], t["flow"])]
         self.all_ok = (
             self.selection_valid and t["n"] > 0
             and t["cap"] >= self.req["total"]
             and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
+            and (self.req.get("heat", 0) <= 0 or t["heat"] >= self.req["heat"])
             and (self.req["cfm"] <= 0 or t["flow"] >= self.req["cfm"])
         )
         if not self.selection_valid:
