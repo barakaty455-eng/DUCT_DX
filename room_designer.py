@@ -260,7 +260,6 @@ def _center_saved_component(item, kind):
 class Room:
     name: str = "Room 1"
     canonical_room_id: str | None = None
-    system_id: str | None = None
     geometry_revision: int | None = None
     height: float = 2.80
     wall_thickness: float = 0.20
@@ -277,6 +276,7 @@ class Room:
     dampers: list = field(default_factory=list)
     indoor_units: list = field(default_factory=list)
     outdoor_units: list = field(default_factory=list)
+    system_id: str | None = None
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
