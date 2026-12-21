@@ -1829,12 +1829,17 @@ class RoomDesignerDialog(QDialog):
                  n_target_provider: Callable[[RoomLayout], object | None] | None = None,
                  return_spec_provider: Callable[[RoomLayout], object | None] | None = None,
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2):
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                 system_id: str | None = None,
+                 project_room_id: str | None = None):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
         self.resize(1340, 820)
         self.system_cfm = system_cfm
         self.system_name = system_name
+        self.system_id = str(system_id or "")
+        self.project_room_id = str(
+            project_room_id or (room_data or {}).get("canonical_room_id") or "")
         self.n_target = n_target
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
@@ -2053,6 +2058,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_window = QPushButton("🪟 Place Window")
         self.btn_damper = QPushButton("Place Damper")
         self.btn_indoor_unit = QPushButton("Place Indoor Unit")
+        self.btn_outdoor_unit = QPushButton("Place Outdoor Unit (Site)")
         component_help = (
             "Click to place the component center; select and drag to move, "
             "press R to rotate 90°, Delete or right-click to remove.")
@@ -2080,6 +2086,7 @@ class RoomDesignerDialog(QDialog):
         tb.addWidget(self.btn_window)
         tb.addWidget(self.btn_damper)
         tb.addWidget(self.btn_indoor_unit)
+        tb.addWidget(self.btn_outdoor_unit)
         tb.addSeparator()
         tb.addWidget(self.btn_auto_dist)
         tb.addWidget(self.btn_fit)
@@ -2098,6 +2105,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_window.clicked.connect(self.set_window_mode)
         self.btn_damper.clicked.connect(self.set_damper_mode)
         self.btn_indoor_unit.clicked.connect(self.set_indoor_unit_mode)
+        self.btn_outdoor_unit.clicked.connect(self.prompt_add_outdoor_unit)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
@@ -2830,6 +2838,53 @@ class RoomDesignerDialog(QDialog):
     def add_manual_wall(self):
         self.room.walls.append(Wall(2.0, 0.0))
         self.update_ui_from_room()
+
+    def prompt_add_outdoor_unit(self):
+        """Collect explicit site coordinates; an Outdoor Unit is not room-contained."""
+        if not self.project_room_id or not self.system_id:
+            QMessageBox.warning(
+                self, "Outdoor Unit placement unavailable",
+                "A canonical project_room_id and active system_id are required.")
+            return
+        x_m, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit site position", "Site X coordinate (m):",
+            0.0, -1000000.0, 1000000.0, 3)
+        if not ok:
+            return
+        y_m, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit site position", "Site Y coordinate (m):",
+            0.0, -1000000.0, 1000000.0, 3)
+        if not ok:
+            return
+        rotation, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit orientation", "Rotation (degrees):",
+            0.0, -360.0, 360.0, 1)
+        if not ok:
+            return
+        try:
+            placement = OutdoorUnitPlacement(
+                x_m=x_m, y_m=y_m, rotation_deg=rotation,
+                system_id=self.system_id,
+                project_room_id=self.project_room_id)
+            self.room.outdoor_units.append(placement)
+            self.update_ui_from_room()
+            QMessageBox.information(
+                self, "Outdoor Unit added",
+                f"Outdoor Unit {placement.component_id} saved in site coordinates. "
+                "It is intentionally not constrained to the room polygon.")
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Invalid Outdoor Unit", str(exc))
+
+    def add_outdoor_unit_at(self, x_m, y_m, *, rotation_deg=0.0):
+        """Programmatic site-coordinate placement, intentionally outside room bounds."""
+        if not self.project_room_id or not self.system_id:
+            raise ValueError("Outdoor Unit placement requires canonical room and system IDs.")
+        placement = OutdoorUnitPlacement(
+            x_m=float(x_m), y_m=float(y_m), rotation_deg=float(rotation_deg),
+            system_id=self.system_id, project_room_id=self.project_room_id)
+        self.room.outdoor_units.append(placement)
+        self.update_ui_from_room()
+        return placement
 
     def get_result_data(self):
         room_w_ft, room_l_ft, _ = self.room.equivalent_rect_ft()
