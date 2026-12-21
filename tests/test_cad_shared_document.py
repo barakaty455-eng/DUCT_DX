@@ -64,3 +64,15 @@ def test_invalid_explicit_source_unit_override_is_rejected(tmp_path):
             document=parsed_document,
             source_units_override="unknown",
         )
+
+
+def test_unitless_dxf_does_not_masquerade_as_millimeters(tmp_path):
+    path = tmp_path / "unitless-plan.dxf"
+    source = ezdxf.new()
+    source.header["$INSUNITS"] = 0
+    source.modelspace().add_line((0, 0), (1000, 0))
+    source.saveas(path)
+
+    drawing = DxfReader().read(path)
+
+    assert drawing.unit_metadata_present is False
