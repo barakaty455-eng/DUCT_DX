@@ -5751,9 +5751,12 @@ class App(QMainWindow):
             "Required Total (Btu/hr)",
             "Required Sensible (Btu/hr)",
             "Required CFM",
+            "Available Unit Airflow (CFM)",
+            "Airflow Point Status",
             "Required ESP (in.wg)",
             "Required ESP Source",
             "Available Airflow-Point ESP (in.wg)",
+            "Resolved Fan Speed",
             "Outdoor (°C)",
             "Fan",
             "Sound dB(A)",
@@ -5761,7 +5764,9 @@ class App(QMainWindow):
             "EER",
             "Power (kW)",
             f"Annual ({currency})",
+            "Engineering Confirmation",
             "Status",
+            "Manual Review Reason",
         ] + report_builder.SPEC_HEADERS
         self._updating_cart = True
         try:
@@ -5785,6 +5790,10 @@ class App(QMainWindow):
                     f"{item['total_btu']:,.0f}",
                     f"{item['sensible_btu']:,.0f}",
                     f"{item['cfm']:,.0f}",
+                    (f"{float(item['available_unit_cfm']):,.0f}"
+                     if item.get("available_unit_cfm") is not None
+                     else "Unknown / unverified"),
+                    str(item.get("available_unit_cfm_status") or "Unknown / unverified"),
                     (f"{float(item['required_esp_inwg']):.3f}"
                      if item.get("required_esp_inwg") is not None
                      else "Unknown / unverified"),
@@ -5797,6 +5806,7 @@ class App(QMainWindow):
                     (f"{float(item['airflow_esp_inwg']):.3f}"
                      if item.get("airflow_esp_inwg") is not None
                      else "Unknown / unverified"),
+                    str(item.get("fan_speed_resolved") or "Unknown / unverified"),
                     str(item["outdoor"]),
                     item["fan"],
                     f"{item.get('sound_dba', 0):.1f}" if item.get("sound_dba") else "—",
@@ -5804,7 +5814,9 @@ class App(QMainWindow):
                     f"{eer_val:.2f}" if eer_val else "—",
                     f"{power_kw:.2f}" if power_kw > 0 else "—",
                     f"{annual:,.0f}" if annual > 0 else "—",
+                    ("Confirmed" if item.get("selection_confirmed") else "Unconfirmed"),
                     item["status"],
+                    item.get("manual_override_reason") or "—",
                 ] + self._cart_site_cells(item)
                 for c, text in enumerate(cells):
                     cell = QTableWidgetItem(str(text))
@@ -5827,14 +5839,14 @@ class App(QMainWindow):
                 f"{total_annual:,.0f} {currency}/year"
             )
             self.lbl_cart_hint.setText(
-                f"🛒  {n} item(s) in cart — click “Export Cart” to save "
-                f"them all in one file."
+                f"🛒  {n} selection(s) in cart — each row may contain one unit "
+                f"or a reviewed multi-unit combination. Legacy entries remain unconfirmed."
             )
         else:
             self.cart_grp.setTitle("🛒 Selection Cart")
             self.lbl_cart_hint.setText(
-                "Add one model per system from the Results table, "
-                "then export them all in ONE file."
+                "Add a suitable unit or a reviewed multi-unit combination "
+                "for each system, then export the cart."
             )
         self._refresh_shell()
 
