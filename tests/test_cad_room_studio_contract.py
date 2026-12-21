@@ -5,9 +5,9 @@ import json
 import os
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 pytest.importorskip("PySide6")
+from PySide6.QtWidgets import QApplication
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from integration.cad_room_studio_dialog import CADRoomStudioDialog
