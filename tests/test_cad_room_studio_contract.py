@@ -224,3 +224,35 @@ def test_project_file_close_reopen_preserves_room_and_outdoor_unit_relations():
         "catalog:option-123")
     assert restored_engineering["unified_room_registry"]["rooms"][0][
         "project_room_id"] == canonical.project_room_id
+
+
+def test_geometry_revision_change_invalidates_saved_diffuser_results():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    canonical = accepted.accepted[0]
+    placement_snapshot = {
+        "project_room_id": canonical.project_room_id,
+        "geometry_revision": canonical.geometry_revision,
+        "selected_option_key": "catalog:option-123",
+        "operating_point_signature": "catalog:option-123|CFM=450",
+    }
+    service.record_dependency(
+        canonical.project_room_id,
+        "diffuser",
+        revision=1,
+        input_value=placement_snapshot,
+        result_value=placement_snapshot,
+        upstream={"geometry": canonical.geometry_revision},
+    )
+
+    updated = service.update_geometry(
+        "G01",
+        canonical.project_room_id,
+        ((0.0, 0.0), (7.0, 0.0), (7.0, 4.0), (0.0, 4.0)),
+        ceiling_height_m=3.2,
+    )
+
+    assert updated.project_room_id == canonical.project_room_id
+    assert updated.geometry_revision == canonical.geometry_revision + 1
+    assert service.dependency_state(canonical.project_room_id)["diffuser"]["status"] != (
+        "CURRENT")
