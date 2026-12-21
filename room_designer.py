@@ -260,6 +260,7 @@ def _center_saved_component(item, kind):
 class Room:
     name: str = "Room 1"
     canonical_room_id: str | None = None
+    system_id: str | None = None
     geometry_revision: int | None = None
     height: float = 2.80
     wall_thickness: float = 0.20
@@ -378,6 +379,7 @@ class Room:
         data = {
             "name": self.name,
             "canonical_room_id": self.canonical_room_id,
+            "system_id": self.system_id,
             "geometry_revision": self.geometry_revision,
             "height": self.height,
             "wall_thickness": self.wall_thickness,
@@ -454,6 +456,7 @@ class Room:
         r = Room(
             name=d.get("name", "Room"),
             canonical_room_id=d.get("canonical_room_id"),
+            system_id=d.get("system_id"),
             geometry_revision=d.get("geometry_revision"),
             height=float(d.get("height", 2.80)),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
@@ -563,6 +566,11 @@ class Room:
                 if placement.project_room_id != r.canonical_room_id:
                     raise ValueError(
                         "Outdoor Unit project_room_id does not match its Room.")
+        if r.system_id:
+            for placement in r.outdoor_units:
+                if placement.system_id != r.system_id:
+                    raise ValueError(
+                        "Outdoor Unit system_id does not match its Room system.")
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -1860,6 +1868,14 @@ class RoomDesignerDialog(QDialog):
 
         if room_data and isinstance(room_data, dict):
             self.room = Room.from_dict(room_data)
+            if self.project_room_id and (
+                    self.room.canonical_room_id != self.project_room_id):
+                raise ValueError("Room data does not match the supplied project_room_id.")
+            if self.system_id and self.room.system_id and (
+                    self.room.system_id != self.system_id):
+                raise ValueError("Room data belongs to a different system_id.")
+            if self.system_id:
+                self.room.system_id = self.system_id
             self.layout_stale = self.room.layout_stale
         else:
             self.layout_validation_errors = []
