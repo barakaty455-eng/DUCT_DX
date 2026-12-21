@@ -54,6 +54,8 @@ class CADRoomStudioDialog(QDialog):
         self.result_data = None
         self._designer = None
         self._rejecting = False
+        self._project_room_snapshot = None
+        self._project_room_committed = False
 
         root = QVBoxLayout(self)
         self.stage_label = QLabel("1 / 3 — Import CAD and select one room")
@@ -177,6 +179,10 @@ class CADRoomStudioDialog(QDialog):
             },
         )
         try:
+            # Room acceptance is provisional until the complete designer draft
+            # has passed validation. Cancelling the Studio must not leave an
+            # orphan canonical room or dirty the project.
+            self._project_room_snapshot = self.project_room_service.create_snapshot()
             accepted = self.project_room_service.accept(self.system_id, (candidate,))
             if accepted.errors:
                 raise ValueError("; ".join(error.message for error in accepted.errors))
@@ -191,8 +197,6 @@ class CADRoomStudioDialog(QDialog):
                 raise ValueError("Canonical room could not be restored from the registry.")
             if project_room.system_id != self.system_id:
                 raise ValueError("Canonical room belongs to a different HVAC system.")
-            if self.on_room_identity_resolved is not None:
-                self.on_room_identity_resolved(project_room)
             room_data = self._room_data(project_room, self.existing_room_data)
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Canonical room unavailable", str(exc))
@@ -250,6 +254,10 @@ class CADRoomStudioDialog(QDialog):
                 if item.get("coordinate_space") != "site":
                     raise ValueError("Outdoor Unit coordinates must use site coordinates.")
             self.result_data = result
+            if self.on_room_identity_resolved is not None:
+                self.on_room_identity_resolved(self.project_room)
+            self._project_room_committed = True
+            self._project_room_snapshot = None
             self.stage_label.setText("3 / 3 — Draft captured; ready for project persistence")
             super().accept()
         except (KeyError, TypeError, ValueError) as exc:
@@ -265,15 +273,26 @@ class CADRoomStudioDialog(QDialog):
             "result": self.result_data,
         }
 
+    def _rollback_uncommitted_room(self):
+        """Remove provisional room mutations when the Studio is cancelled."""
+        if self._project_room_snapshot is None or self._project_room_committed:
+            return
+        self.project_room_service.restore_snapshot(self._project_room_snapshot)
+        self._project_room_snapshot = None
+        self.project_room = None
+        self.result_data = None
+
     def _on_embedded_cad_rejected(self):
         if self._rejecting:
             return
+        self._rollback_uncommitted_room()
         self._rejecting = True
         super().reject()
 
     def reject(self):
         if self._rejecting:
             return
+        self._rollback_uncommitted_room()
         self._rejecting = True
         if self.cad_page is not None:
             self.cad_page.reject()
