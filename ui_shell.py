@@ -2556,7 +2556,7 @@ def _build_diffuser_page(app):
                       "Defaults to supply airflow."))
     # ── Unified CAD Room Studio ──
     app.btn_open_cad_room_studio = _btn(
-        "Open CAD Room Studio (DWG / DXF · 2D / 3D)", "success",
+        "Open CAD Room Studio (DXF · 2D / 3D)", "success",
         app.open_cad_room_studio_for_current_system,
         "One workspace for CAD import, canonical room identity, openings, equipment, "
         "diffuser placement and throw/coverage review.")
