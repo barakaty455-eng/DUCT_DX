@@ -1851,7 +1851,10 @@ class App(QMainWindow):
             self.p3_table.setRowCount(0)
             self.p3_table.setColumnCount(0)
             self.p3_confirm_btn.setEnabled(False)
-            missing = ", ".join(issue.field for issue in requirement.issues) or "required load / airflow / ESP inputs"
+            missing = (
+                ", ".join(issue.field for issue in requirement.issues)
+                or "required load / airflow / ESP inputs"
+            )
             self.p3_status.setText(
                 "Candidate evaluation not performed: the room requirement is "
                 f"incomplete. Complete these inputs first: {missing}."
