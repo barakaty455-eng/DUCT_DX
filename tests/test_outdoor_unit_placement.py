@@ -49,7 +49,7 @@ def test_outdoor_unit_may_be_outside_room_polygon():
     room = _canonical_room()
     outdoor = room.outdoor_units[0]
 
-    assert not room.geometry.contains_point((outdoor.x_m, outdoor.y_m))
+    assert not room.geometry.contains_point(outdoor.x_m, outdoor.y_m)
     assert room.to_dict()["outdoor_units"][0]["coordinate_space"] == "site"
 
 
