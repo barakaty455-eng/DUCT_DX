@@ -191,9 +191,9 @@ class CADRoomStudioDialog(QDialog):
                 raise ValueError("Canonical room could not be restored from the registry.")
             if project_room.system_id != self.system_id:
                 raise ValueError("Canonical room belongs to a different HVAC system.")
-            room_data = self._room_data(project_room, self.existing_room_data)
             if self.on_room_identity_resolved is not None:
                 self.on_room_identity_resolved(project_room)
+            room_data = self._room_data(project_room, self.existing_room_data)
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Canonical room unavailable", str(exc))
             self.reject()
