@@ -944,7 +944,10 @@ class CombineUnitsDialog(QDialog):
                 f"<b>{t['n']} unit(s) combined</b> — "
                 + (f"<span style='color:{C_OK};font-weight:700'>covers the load</span>"
                    if self.all_ok and t["n"] else
-                   f"<span style='color:{C_WARN};font-weight:700'>does not cover the load yet</span>")
+                   (
+                       f"<span style='color:{C_WARN};font-weight:700'>"
+                       "does not cover the load yet</span>"
+                   ))
             )
         self.result_lbl.setText(head + "<br>" + "<br>".join(l for l in lines if l))
         self.ok.setEnabled(self.selection_valid and t["n"] > 0)
