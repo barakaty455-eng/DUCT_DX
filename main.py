@@ -8563,6 +8563,7 @@ class App(QMainWindow):
                 existing_room_data=item.get("cad_room_data"),
                 n_target_provider=selected_diffuser,
                 return_spec_provider=selected_return,
+                on_room_identity_resolved=lambda _room: self._mark_project_dirty(),
             )
         except (ImportError, RuntimeError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "CAD Room Studio unavailable", str(exc))
