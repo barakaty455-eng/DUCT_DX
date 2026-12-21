@@ -8579,21 +8579,20 @@ class App(QMainWindow):
             from uuid import uuid4
             from integration.cad_relationship_adapters import CadDrawingIdentity
             source_path = Path(workspace_result.source_drawing)
-            source_bytes = source_path.read_bytes()
-            source_digest = sha256(source_bytes).hexdigest()
+            source_digest = str(workspace_result.source_sha256 or "")
+            if not source_digest:
+                raise ValueError("The CAD import has no source-time SHA-256 fingerprint.")
             cad_import = workspace_result.cad_import
             if cad_import.path != str(source_path):
                 raise ValueError("CAD source path does not match the shared engineering import.")
+            if sha256(source_path.read_bytes()).hexdigest() != source_digest:
+                raise ValueError("CAD source changed after the shared document was parsed.")
             drawing_identity = CadDrawingIdentity(
                 drawing_id=source_path.stem,
                 session_id=uuid4().hex,
                 revision=f"sha256:{source_digest}",
                 import_fingerprint=source_digest,
             )
-            if sha256(source_path.read_bytes()).hexdigest() != source_digest:
-                raise ValueError("CAD source changed while the Studio result was being saved.")
-            self._remember_cad_drawing_source(
-                source_path, drawing_identity, cad_import)
             if payload["system_id"] != sys_name or canonical.system_id != sys_name:
                 raise ValueError("Studio result belongs to a different HVAC system.")
             room_data = dict(result["room_dict"])
@@ -8625,9 +8624,12 @@ class App(QMainWindow):
             for placement in room_data.get("outdoor_units", []):
                 if placement.get("system_id") != sys_name:
                     raise ValueError("Outdoor Unit system relation does not match the active system.")
-                placement["project_room_id"] = updated.project_room_id
+                if placement.get("project_room_id") != updated.project_room_id:
+                    raise ValueError("Outdoor Unit project_room_id does not match the Studio room.")
                 placement["coordinate_space"] = "site"
 
+            self._remember_cad_drawing_source(
+                source_path, drawing_identity, cad_import)
             screening = dict(room_data.get("air_distribution_screening") or {})
             screening["project_room_id"] = updated.project_room_id
             screening["system_id"] = sys_name
