@@ -565,6 +565,79 @@ def test_combination_airflow_is_not_summed_across_incompatible_esp_points(qapp):
         dialog.close()
 
 
+def test_not_suitable_single_unit_requires_manual_override_reason(qapp, monkeypatch):
+    import main
+
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window, statuses=("NOT SUITABLE",))
+        window.table.selectRow(0)
+        window._on_row_selected()
+        assert not window.add_to_cart_btn.isEnabled()
+
+        monkeypatch.setattr(
+            main.QInputDialog, "getText",
+            staticmethod(lambda *_args, **_kwargs: ("", False)),
+        )
+        before = dict(window.cart)
+        window._add_to_selection()
+        assert window.cart == before
+    finally:
+        window.close()
+
+
+def test_combination_backend_recomputes_coverage_and_requires_override_reason(
+    qapp, monkeypatch
+):
+    import main
+    import ui_shell
+
+    window = _window_with_room()
+    try:
+        window.btu.setText("18000")
+        window.sens.setText("13000")
+        window.cfm.setText("750")
+        window.heat.setText("0")
+        window._results_signature = ui_shell.input_signature(window)
+        window.auto_advance_cb.setChecked(False)
+
+        responses = iter([
+            ("Insufficient capacity; engineering review required", True),
+            ("AHU-1", True),
+        ])
+        monkeypatch.setattr(
+            main.QInputDialog, "getText",
+            staticmethod(lambda *_args, **_kwargs: next(responses)),
+        )
+        unit = {
+            "status": "SUITABLE", "qty": 1, "model": "53QDMT30-718",
+            "catalog": "QDMT", "table_prefix": "", "klass": 30.0,
+            "cap": 10_000.0, "sens": 8_000.0, "heat": 0.0,
+            "eer": 3.0, "sound": 40.0, "power": "220V/1Ph",
+            "indoor": "42QDMT30", "outdoor_unit": "38QDMT30",
+            "dims": "Indoor dimensions", "outdoor_dims": "Outdoor dimensions",
+            "airflow_cfm": 300.0, "airflow_esp_inwg": 0.15,
+            "fan_speed_resolved": "High", "catalog_prefix": "qdmt",
+        }
+        # Deliberately pass a false-positive dialog result; the backend must
+        # recompute capacity and airflow from the actual unit records.
+        window._add_combo_to_selection(
+            [unit], {"cap": 99_999.0, "sens": 99_999.0, "heat": 99_999.0,
+                     "flow": 99_999.0, "n": 1},
+            True,
+        )
+
+        staged = window.cart["AHU-1"]
+        assert staged["status"] == "NOT SUITABLE (combined)"
+        assert staged["manual_override_reason"] == (
+            "Insufficient capacity; engineering review required"
+        )
+        assert staged["selection_confirmed"] is False
+        assert staged["available_unit_cfm"] == pytest.approx(300.0)
+    finally:
+        window.close()
+
+
 def test_selection_cart_displays_airflow_confirmation_and_override_provenance(qapp):
     window = _window_with_room()
     try:
