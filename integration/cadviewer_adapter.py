@@ -67,6 +67,7 @@ class CadViewerAdapter:
         self.source_units: str | None = None
         self.resolved_units: str | None = None
         self.source_path = ""
+        self.source_sha256: str | None = None
         self.cad_import = None
 
     @staticmethod
@@ -102,8 +103,12 @@ class CadViewerAdapter:
         path = str(path)
         if Path(path).suffix.lower() != ".dxf":
             raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
+        from hashlib import sha256
         from duct_design.cad.io import import_dxf as import_engineering_dxf
+        source_digest = sha256(Path(path).read_bytes()).hexdigest()
         document = self._read_dxf_document(path)
+        if sha256(Path(path).read_bytes()).hexdigest() != source_digest:
+            raise ValueError("DXF source changed while it was being parsed.")
         drawing = self._cad_module.open_drawing(path, document=document)
         source_units = (
             self._units_from_scale(drawing.unit_scale)
@@ -124,6 +129,7 @@ class CadViewerAdapter:
             raise ValueError("CADViewer did not produce a drawing")
         self._apply_units(path, source_units, resolved)
         self.cad_import = cad_import
+        self.source_sha256 = source_digest
         return resolved
 
     @staticmethod
@@ -170,8 +176,12 @@ class CadViewerAdapter:
         def load():
             if Path(path).suffix.lower() != ".dxf":
                 raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
+            from hashlib import sha256
             from duct_design.cad.io import import_dxf as import_engineering_dxf
+            source_digest = sha256(Path(path).read_bytes()).hexdigest()
             document = self._read_dxf_document(path)
+            if sha256(Path(path).read_bytes()).hexdigest() != source_digest:
+                raise ValueError("DXF source changed while it was being parsed.")
             drawing = self._cad_module.open_drawing(path, document=document)
             source_units = (
                 self._units_from_scale(drawing.unit_scale)
@@ -195,7 +205,7 @@ class CadViewerAdapter:
             # preparing here also keeps this CPU-heavy work off the GUI thread.
             snap_data = self._cad_module.build_snap_data(drawing)
             prepared = self._cad_module.prepare_render_data(drawing, snap_data)
-            return drawing, source_units, resolved, prepared, cad_import
+            return drawing, source_units, resolved, prepared, cad_import, source_digest
 
         def apply(result):
             # Closing/cancelling the adapter invalidates queued worker results.
@@ -203,8 +213,9 @@ class CadViewerAdapter:
             # but its result must never replace the current document afterwards.
             if self._closed or generation != self._import_generation:
                 return
-            drawing, source_units, resolved, prepared, cad_import = result
+            drawing, source_units, resolved, prepared, cad_import, source_digest = result
             self.cad_import = cad_import
+            self.source_sha256 = source_digest
             # Resolve units before room measurement begins.  The viewer's
             # completion callback is the point at which the scene and room
             # table are both ready; callers must not tear down the widget
