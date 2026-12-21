@@ -1845,6 +1845,18 @@ class App(QMainWindow):
         outcome = self._p3_outcome
         if outcome is None or not hasattr(self, "p3_table"):
             return
+        requirement = getattr(self, "_p3_requirement", None)
+        if requirement is not None and requirement.status is RequirementStatus.INCOMPLETE:
+            self._p3_rows = []
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+            self.p3_confirm_btn.setEnabled(False)
+            missing = ", ".join(issue.field for issue in requirement.issues) or "required load / airflow / ESP inputs"
+            self.p3_status.setText(
+                "Candidate evaluation not performed: the room requirement is "
+                f"incomplete. Complete these inputs first: {missing}."
+            )
+            return
         evaluations = list(outcome.acceptable) + list(outcome.rejected)
         self._p3_rows = evaluations
         table = self.p3_table
