@@ -2554,16 +2554,13 @@ def _build_diffuser_page(app):
                       "Floor to diffuser face."))
     rl.addWidget(_row("Return Airflow", app.diff_return_cfm,
                       "Defaults to supply airflow."))
-    # ── Room Designer CAD Integration Button ──
-    app.btn_open_room_designer = _btn("📐 Open CAD Room Designer (2D / 3D)", "success",
-                                      app.open_room_designer_for_current_system,
-                                      "Draw real polygon room, place doors, windows and view in 3D.")
-    rl.addWidget(app.btn_open_room_designer)
-    app.btn_open_cad_workspace = _btn(
-        "Open CAD Room Workspace", "success",
-        app.open_cad_workspace_for_current_system,
-        "Import a DXF, detect or edit rooms, and accept them into this session.")
-    rl.addWidget(app.btn_open_cad_workspace)
+    # ── Unified CAD Room Studio ──
+    app.btn_open_cad_room_studio = _btn(
+        "Open CAD Room Studio (DWG / DXF · 2D / 3D)", "success",
+        app.open_cad_room_studio_for_current_system,
+        "One workspace for CAD import, canonical room identity, openings, equipment, "
+        "diffuser placement and throw/coverage review.")
+    rl.addWidget(app.btn_open_cad_room_studio)
     app.btn_open_room_registry = _btn(
         "Open Project Room Registry", "secondary", app.open_room_registry,
         "Review canonical rooms, explicit HAP mappings, provenance, approval, and stale status.")
