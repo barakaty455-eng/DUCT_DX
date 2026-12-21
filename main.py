@@ -5496,10 +5496,21 @@ class App(QMainWindow):
                 "Only suitable catalog candidates can be combined."
             )
             return
-        if len({u.get("catalog") for u in units}) > 1:
+        try:
+            quantities_valid = all(1 <= int(u.get("qty", 0)) <= 20 for u in units)
+        except (TypeError, ValueError):
+            quantities_valid = False
+        if not quantities_valid:
+            QMessageBox.warning(
+                self, "Invalid quantities",
+                "Every selected model must have a quantity between 1 and 20."
+            )
+            return
+        catalogs = {str(u.get("catalog") or "").strip() for u in units}
+        if len(catalogs) != 1 or "" in catalogs:
             QMessageBox.warning(
                 self, "Incompatible catalog families",
-                "A combined selection must use one catalog family."
+                "A combined selection must use one known catalog family."
             )
             return
         supplies = {str(u.get("power") or "") for u in units if u.get("power")}
