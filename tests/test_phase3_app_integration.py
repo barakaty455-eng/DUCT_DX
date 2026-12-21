@@ -436,7 +436,7 @@ def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale
         before = dict(window.cart)
         window.esp.setText("0.20")
 
-        assert window.stale_banner.isVisible()
+        assert not window.stale_banner.isHidden()
         assert not window.add_to_cart_btn.isEnabled()
         assert not window.combine_btn.isEnabled()
         assert not window.add_best_btn.isEnabled()
@@ -467,26 +467,38 @@ def test_combine_units_dialog_checks_quantities_and_rejects_mixed_catalogs(qapp)
 
     unit = {
         "model": "MODEL-A", "catalog": "QDMT", "status": "SUITABLE",
-        "cap": 12_000.0, "sens": 9_000.0, "flow": 400.0, "eer": 3.0,
+        "cap": 12_000.0, "sens": 9_000.0, "heat": 11_000.0,
+        "flow": 400.0, "eer": 3.0,
         "power": "220V/1Ph", "airflow_cfm": 400.0,
         "airflow_esp_inwg": 0.15, "fan_speed_resolved": "High",
         "catalog_prefix": "qdmt",
     }
     dialog = ui_shell.CombineUnitsDialog(
-        None, [unit], {"total": 20_000.0, "sens": 15_000.0, "cfm": 700.0}
+        None, [unit], {
+            "total": 20_000.0, "sens": 15_000.0,
+            "heat": 18_000.0, "cfm": 700.0,
+        }
     )
     try:
         assert dialog.selection_valid
         assert dialog.spins[0].value() == 2
         assert dialog.totals()["cap"] == pytest.approx(24_000.0)
+        assert dialog.totals()["heat"] == pytest.approx(22_000.0)
         assert dialog.totals()["flow"] == pytest.approx(800.0)
         assert dialog.all_ok
+        dialog.spins[0].setValue(0)
+        assert dialog.totals()["n"] == 0
+        assert not dialog.all_ok
+        assert not dialog.ok.isEnabled()
     finally:
         dialog.close()
 
     mixed = dict(unit, model="MODEL-B", catalog="Miraco")
     invalid = ui_shell.CombineUnitsDialog(
-        None, [unit, mixed], {"total": 20_000.0, "sens": 15_000.0, "cfm": 700.0}
+        None, [unit, mixed], {
+            "total": 20_000.0, "sens": 15_000.0,
+            "heat": 18_000.0, "cfm": 700.0,
+        }
     )
     try:
         assert not invalid.selection_valid
