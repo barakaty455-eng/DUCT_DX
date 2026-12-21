@@ -91,6 +91,7 @@ def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
     room = Room(
         name="Conference Room",
         canonical_room_id=room_id,
+        system_id="G01",
         geometry_revision=4,
         height=3.2,
         walls=[
