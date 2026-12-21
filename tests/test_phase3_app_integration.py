@@ -598,7 +598,7 @@ def test_combination_backend_recomputes_coverage_and_requires_override_reason(
         window.sens.setText("13000")
         window.cfm.setText("750")
         window.heat.setText("0")
-        window._results_signature = ui_shell.input_signature(window)
+        _populate_legacy_result_rows(window, statuses=("SUITABLE",))
         window.auto_advance_cb.setChecked(False)
 
         responses = iter([
