@@ -32,8 +32,9 @@ class DxfReader:
             doc = document
 
         out = Drawing(path=filepath)
-        insunits = doc.header.get("$INSUNITS", 0)
-        if insunits:
+        insunits = int(doc.header.get("$INSUNITS", 0) or 0)
+        out.unit_metadata_present = insunits in {1, 2, 4, 5, 6}
+        if out.unit_metadata_present:
             out.unit_scale = units.conversion_factor(insunits, units.M)
         for layer in doc.layers:
             out.layers[layer.dxf.name] = Layer(
