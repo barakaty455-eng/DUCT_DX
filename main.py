@@ -8499,6 +8499,150 @@ class App(QMainWindow):
                 if rooms else "No CAD rooms accepted for this system in the current session."
             )
 
+    def open_cad_room_studio_for_current_system(self):
+        """Run the single-window CAD Room Studio against one canonical room."""
+        sys_name = str(self.diff_sys_combo.currentText() or "").strip()
+        if not sys_name or sys_name not in self.cart:
+            QMessageBox.information(
+                self, "No System Selected",
+                "Select a valid active system from Diffuser Selection first.")
+            return
+
+        item = self.cart[sys_name]
+        selection = item.get("diffuser_selection") or {}
+        from airflow_utils import design_airflow_cfm
+        from diffuser_calculator import (
+            get_catalog, option_key, rank_options, select_return_diffusers,
+        )
+        cfm = float(design_airflow_cfm(item) or 0.0)
+        app_key = selection.get("app_key", "office_priv")
+        type_label = selection.get("type_label", "Circular")
+        max_nc = selection.get("max_nc") or None
+        max_dp_raw = selection.get("max_dp")
+        max_dp = None if max_dp_raw is None else float(max_dp_raw)
+        selected_key = str(selection.get("selected_option_key") or "")
+        selected_index_raw = selection.get("selected_option_index")
+        try:
+            selected_index = int(selected_index_raw) if selected_index_raw is not None else -1
+        except (TypeError, ValueError, OverflowError):
+            selected_index = -1
+        sensible = float(item.get("sensible_btu", 0) or 0)
+        sensible_btuh = sensible if sensible > 0 else None
+        return_cfm = float(self.diff_return_cfm.value() or 0.0)
+
+        def selected_diffuser(room_layout):
+            if cfm <= 0 or max_dp is None:
+                return None
+            options = rank_options(
+                cfm, application=app_key, catalog=get_catalog(type_label),
+                max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
+                sensible_load_btuh=sensible_btuh, top=24)
+            if selected_key:
+                return next((option for option in options
+                             if option_key(option) == selected_key), None)
+            if 0 <= selected_index < len(options):
+                return options[selected_index]
+            return None
+
+        def selected_return(room_layout):
+            if return_cfm <= 0 or max_dp is None:
+                return None
+            return select_return_diffusers(
+                return_cfm, application=app_key, max_nc=max_nc,
+                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                floor_area_ft2=room_layout.floor_area_ft2)
+
+        try:
+            from integration.cad_room_studio_dialog import CADRoomStudioDialog
+            dialog = CADRoomStudioDialog(
+                parent=self,
+                project_room_service=self.project_room_service,
+                system_id=sys_name,
+                system_cfm=cfm,
+                system_name=sys_name,
+                existing_room_data=item.get("cad_room_data"),
+                n_target_provider=selected_diffuser,
+                return_spec_provider=selected_return,
+            )
+        except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "CAD Room Studio unavailable", str(exc))
+            return
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            payload = dialog.get_result_data()
+            result = payload["result"]
+            canonical = payload["project_room"]
+            if payload["system_id"] != sys_name or canonical.system_id != sys_name:
+                raise ValueError("Studio result belongs to a different HVAC system.")
+            room_data = dict(result["room_dict"])
+            from room_geometry import RoomGeometry
+            geometry = RoomGeometry.from_dict(room_data)
+            if not geometry.is_valid:
+                raise ValueError("Room geometry is invalid: " + "; ".join(geometry.validate()))
+            updated = self.project_room_service.update_geometry(
+                sys_name, canonical.project_room_id, geometry.vertices,
+                ceiling_height_m=float(result["height_m"]))
+            geometry_changed = updated.geometry_revision != canonical.geometry_revision
+            room_data["canonical_room_id"] = updated.project_room_id
+            room_data["geometry_revision"] = updated.geometry_revision
+            room_data["height"] = float(updated.ceiling_height_m)
+            room_data["system_id"] = sys_name
+
+            for collection in ("diffusers", "returns"):
+                for placement in room_data.get(collection, []):
+                    placement["canonical_room_id"] = updated.project_room_id
+                    placement["geometry_revision"] = updated.geometry_revision
+                    if geometry_changed:
+                        placement["stale"] = True
+                        placement["stale_reason"] = (
+                            f"Room geometry changed to revision {updated.geometry_revision}; "
+                            "revalidate placement and throw/coverage.")
+            for placement in room_data.get("indoor_units", []):
+                placement["canonical_room_id"] = updated.project_room_id
+                placement["geometry_revision"] = updated.geometry_revision
+            for placement in room_data.get("outdoor_units", []):
+                if placement.get("system_id") != sys_name:
+                    raise ValueError("Outdoor Unit system relation does not match the active system.")
+                placement["project_room_id"] = updated.project_room_id
+                placement["coordinate_space"] = "site"
+
+            room_data["layout_stale"] = bool(
+                result.get("layout_stale") or geometry_changed)
+            if geometry_changed:
+                room_data["layout_validation_errors"] = list(dict.fromkeys(
+                    list(result.get("layout_validation_errors", [])) + [
+                        "Room geometry changed during Studio save; diffuser throw/coverage "
+                        "must be recalculated against the new geometry revision."]))
+            item["canonical_room_id"] = updated.project_room_id
+            item["cad_room_data"] = room_data
+            item["floor_area_ft2"] = float(result["area_sqft"])
+            self.diff_canvas.cad_room = room_data
+            self.diff_width.blockSignals(True)
+            self.diff_length.blockSignals(True)
+            self.diff_height.blockSignals(True)
+            self.diff_width.setValue(round(float(result["room_w_ft"]), 1))
+            self.diff_length.setValue(round(float(result["room_l_ft"]), 1))
+            self.diff_height.setValue(round(float(result["height_ft"]), 1))
+            self.diff_width.blockSignals(False)
+            self.diff_length.blockSignals(False)
+            self.diff_height.blockSignals(False)
+            self._mark_project_dirty()
+            self._render_project_rooms()
+            if room_data["layout_stale"]:
+                self.status.setText(
+                    f"CAD Room Studio saved for {sys_name}; geometry/placement review is required.")
+                self.status.setStyleSheet("color: #fbbf24;")
+            else:
+                self.status.setText(
+                    f"CAD Room Studio saved: {updated.name} — "
+                    f"{result['area_m2']:.2f} m² — {updated.project_room_id}")
+                self.status.setStyleSheet("color: #34d399;")
+            self._refresh_shell()
+        except (KeyError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "CAD Room Studio save rejected", str(exc))
+
     def open_cad_workspace_for_current_system(self):
         """Capture CAD rooms for the active diffuser system only."""
         system_id = str(self.diff_sys_combo.currentText() or "").strip()
