@@ -8525,7 +8525,17 @@ class App(QMainWindow):
         source_path = Path(workspace_result.source_drawing)
         try:
             source_bytes = source_path.read_bytes()
-            cad_import = workspace_result.cad_import
+            cad_import = getattr(workspace_result, "cad_import", None)
+            if cad_import is None:
+                # Compatibility for legacy workspace payloads and older test
+                # adapters. The production CADWorkspaceResult always carries
+                # the shared CadImport and therefore never reparses the DXF.
+                from duct_design.cad.io import import_dxf
+                cad_import = import_dxf(
+                    source_path, target_units="meters",
+                    source_units_override=getattr(
+                        workspace_result, "resolved_units", None),
+                )
             if cad_import.path != str(source_path):
                 raise ValueError("The accepted CAD import does not match the selected source path.")
             digest = sha256(source_bytes).hexdigest()
