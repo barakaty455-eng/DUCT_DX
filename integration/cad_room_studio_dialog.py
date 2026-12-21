@@ -13,7 +13,7 @@ from typing import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QMessageBox,
-    QInputDialog, QStackedWidget, QVBoxLayout, QWidget,
+    QInputDialog, QStackedWidget, QVBoxLayout,
 )
 
 from integration.cad_workspace_dialog import CADWorkspaceDialog
@@ -190,6 +190,7 @@ class CADRoomStudioDialog(QDialog):
         # Identity is now durable in the canonical service before the designer exists.
         self.workspace_result = result
         self.project_room = project_room
+        self.room_summary.setVisible(True)
         self.room_summary.setText(
             f"Room: {project_room.name}\n"
             f"project_room_id: {project_room.project_room_id}\n"
