@@ -445,6 +445,8 @@ def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale
         assert not window.export.isEnabled()
 
         window._add_to_selection()
+        window._add_best_match()
+        window.export_report()
         assert window.cart == before
     finally:
         window.close()
