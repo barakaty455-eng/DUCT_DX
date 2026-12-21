@@ -53,7 +53,7 @@ Run these checks on the real desktop UI after the automated Qt suite passes.
 - [ ] One NOT SUITABLE row: Add Selected and Combine Units are disabled; the decision reason is visible.
 - [ ] Multiple suitable rows: Ctrl-click (Windows/Linux) or Command-click (macOS) selects complete rows; Add Selected is disabled and Combine Units is enabled.
 - [ ] Mixed suitable / NOT SUITABLE selection: Combine Units is disabled and the selection message explains why.
-- [ ] Change any capacity, sensible load, heating load, airflow, ESP, sound, catalog, phase, outdoor temperature, fan speed, margin, or ceiling input after search: stale banner appears and every action that consumes old results is disabled.
+- [ ] Change any capacity, sensible load, heating load, airflow, ESP value, ESP source/reference, sound, catalog, phase, outdoor temperature, fan speed, margin, or ceiling input after search: stale banner appears and every action that consumes old results is disabled.
 - [ ] Attempt Add Selected, Add Best Match, Combine Units, and Export after changing inputs: each backend action rejects stale results even if invoked directly.
 - [ ] Search again: stale banner clears and actions are re-enabled only for valid current results.
 - [ ] Sort columns and select rows: selected model identity remains correct; multi-row selection does not silently add only the first row.
