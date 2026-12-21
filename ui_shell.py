@@ -2559,7 +2559,7 @@ def _build_diffuser_page(app):
         "Open CAD Room Studio (DXF · 2D / 3D)", "success",
         app.open_cad_room_studio_for_current_system,
         "One workspace for CAD import, canonical room identity, openings, equipment, "
-        "diffuser placement and throw/coverage review.")
+        "diffuser placement and throw screening; spatial coverage/ADPI are not calculated.")
     rl.addWidget(app.btn_open_cad_room_studio)
     app.btn_open_room_registry = _btn(
         "Open Project Room Registry", "secondary", app.open_room_registry,
