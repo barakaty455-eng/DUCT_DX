@@ -797,14 +797,36 @@ class CombineUnitsDialog(QDialog):
     def __init__(self, parent, units, req):
         super().__init__(parent)
         self.setWindowTitle("Combine Units")
-        self.setMinimumWidth(820)
+        self.setMinimumWidth(720)
+        self.resize(980, 560)
         self.units, self.req = units, req
+        catalogs = {str(unit.get("catalog") or "") for unit in units}
+        supplies = {str(unit.get("power") or "") for unit in units if unit.get("power")}
+        unsuitable = [
+            str(unit.get("model") or "Unknown")
+            for unit in units
+            if unit.get("status") not in {"⭐ BEST MATCH", "SUITABLE"}
+        ]
+        self.selection_valid = (
+            bool(units) and len(catalogs) == 1 and len(supplies) <= 1
+            and not unsuitable
+        )
+        self.validation_message = (
+            "Remove NOT SUITABLE rows before combining: " + ", ".join(unsuitable)
+            if unsuitable else
+            "Select candidates from one catalog family and a consistent power supply."
+            if len(catalogs) != 1 or len(supplies) > 1 else ""
+        )
         v = QVBoxLayout(self)
         v.addWidget(_label("COMBINE UNITS", "section"))
         v.addWidget(_label(
-            "Units run in parallel on the same system: capacities and airflows are added. "
-            "Set the quantity of each unit — use 2 or more of the same model if needed.",
+            "Units are treated as parallel equipment serving the same system. "
+            "Capacity, sensible capacity and airflow are summed by quantity. "
+            "This is a preliminary combination check, not engineering approval.",
             "hint", wrap=True))
+        if self.validation_message:
+            warning = _label(self.validation_message, "warn", wrap=True)
+            v.addWidget(warning)
 
         heads = ["Model", "Catalog", "Qty", "Cooling (Btu/hr)", "Sensible (Btu/hr)",
                  "Airflow (CFM)", "EER", "Status"]
@@ -823,6 +845,7 @@ class CombineUnitsDialog(QDialog):
                     sp = QSpinBox()
                     sp.setRange(0, 20)
                     sp.setValue(default_qty)
+                    sp.setToolTip("Number of identical units included in this combination.")
                     sp.valueChanged.connect(self._update)
                     self.tbl.setCellWidget(r, c, sp)
                     self.spins.append(sp)
@@ -878,17 +901,31 @@ class CombineUnitsDialog(QDialog):
         lines = [self._check("Cooling capacity", self.req["total"], t["cap"]),
                  self._check("Sensible capacity", self.req["sens"], t["sens"]),
                  self._check("Airflow", self.req["cfm"], t["flow"])]
-        self.all_ok = (t["cap"] >= self.req["total"]
-                       and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
-                       and (self.req["cfm"] <= 0 or t["flow"] >= self.req["cfm"]))
-        head = (f"<b>{t['n']} unit(s) combined</b> — "
+        self.all_ok = (
+            self.selection_valid and t["n"] > 0
+            and t["cap"] >= self.req["total"]
+            and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
+            and (self.req["cfm"] <= 0 or t["flow"] >= self.req["cfm"])
+        )
+        if not self.selection_valid:
+            head = (
+                "<span style='color:#F87171;font-weight:700'>Combination blocked</span>"
+                f" — {escape(self.validation_message)}"
+            )
+        else:
+            head = (
+                f"<b>{t['n']} unit(s) combined</b> — "
                 + (f"<span style='color:{C_OK};font-weight:700'>covers the load</span>"
                    if self.all_ok and t["n"] else
-                   f"<span style='color:{C_WARN};font-weight:700'>does not cover the load yet</span>"))
+                   f"<span style='color:{C_WARN};font-weight:700'>does not cover the load yet</span>")
+            )
         self.result_lbl.setText(head + "<br>" + "<br>".join(l for l in lines if l))
-        self.ok.setEnabled(t["n"] > 0)
+        self.ok.setEnabled(self.selection_valid and t["n"] > 0)
 
     def _accept(self):
+        if not self.selection_valid:
+            QMessageBox.warning(self, "Combination blocked", self.validation_message)
+            return
         if not self.all_ok:
             r = QMessageBox.question(
                 self, "Combination does not cover the load",
