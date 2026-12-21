@@ -108,8 +108,8 @@ def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch
 
 
 def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
+    monkeypatch.setattr(adapter, "_source_fingerprint", lambda _path: "a" * 64)
     drawing = SimpleNamespace(unit_scale=1.0)
     document = SimpleNamespace(header={})
     parsed = []
