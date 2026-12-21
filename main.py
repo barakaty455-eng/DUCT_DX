@@ -4868,35 +4868,82 @@ class App(QMainWindow):
         ui_shell.refresh_stale_banner(self)
         self._refresh_shell()
 
+    def _legacy_results_are_current(self):
+        signature = getattr(self, "_results_signature", None)
+        return bool(
+            signature is not None
+            and self.table.rowCount() > 0
+            and ui_shell.input_signature(self) == signature
+        )
+
     def _on_row_selected(self):
         rows = self.table.selectionModel().selectedRows()
         if not rows:
             self.selected_row = -1
             self.selected_label.setText(
-                "ℹ️  Click a row to select a model for the report"
+                "Select one suitable model to add it, or select multiple rows "
+                "and use Combine Units."
             )
             self.selected_label.setStyleSheet(
                 "color: #9ca3af; padding: 6px; font-style: italic;"
             )
-            if hasattr(self, "add_to_cart_btn"):
-                self.add_to_cart_btn.setEnabled(False)
+            ui_shell.refresh_stale_banner(self)
             return
-        self.selected_row = rows[0].row()
-        model = self.table.item(self.selected_row, 2).text()
-        status = self.table.item(self.selected_row, 0).text()
-        color = (
-            "#fbbf24"
-            if status == "⭐ BEST MATCH"
-            else ("#34d399" if status == "SUITABLE" else "#fca5a5")
-        )
-        self.selected_label.setText("✅ Selected: " + model + " (" + status + ")")
-        self.selected_label.setStyleSheet(
-            "color: " + color + "; font-weight: bold; padding: 6px;"
-        )
+
+        self.selected_row = rows[0].row() if len(rows) == 1 else -1
+        statuses = [
+            self.table.item(index.row(), 0).text()
+            if self.table.item(index.row(), 0) else ""
+            for index in rows
+        ]
+        suitable = all(status in {"⭐ BEST MATCH", "SUITABLE"} for status in statuses)
+        current = self._legacy_results_are_current()
+        if len(rows) == 1:
+            row = rows[0].row()
+            model_item = self.table.item(row, 2)
+            model = model_item.text() if model_item else "Unknown model"
+            status = statuses[0]
+            color = (
+                "#fbbf24" if status == "⭐ BEST MATCH"
+                else ("#34d399" if status == "SUITABLE" else "#fca5a5")
+            )
+            self.selected_label.setText(
+                f"Selected: {model} ({status})"
+                + ("" if suitable else " — manual review required; cannot add as suitable")
+            )
+            self.selected_label.setStyleSheet(
+                "color: " + color + "; font-weight: bold; padding: 6px;"
+            )
+        else:
+            models = [
+                self.table.item(index.row(), 2).text()
+                if self.table.item(index.row(), 2) else "Unknown model"
+                for index in rows
+            ]
+            self.selected_label.setText(
+                f"{len(rows)} rows selected: " + ", ".join(models)
+                + (" — ready to combine" if suitable else
+                   " — remove NOT SUITABLE rows before combining")
+            )
+            self.selected_label.setStyleSheet(
+                "color: " + ("#34d399" if suitable else "#fca5a5")
+                + "; font-weight: bold; padding: 6px;"
+            )
         if hasattr(self, "add_to_cart_btn"):
-            self.add_to_cart_btn.setEnabled(True)
+            self.add_to_cart_btn.setEnabled(
+                current and len(rows) == 1 and suitable)
+        if hasattr(self, "combine_btn"):
+            self.combine_btn.setEnabled(current and suitable)
+        ui_shell.refresh_stale_banner(self)
 
     def export_report(self):
+        if not self._legacy_results_are_current():
+            QMessageBox.warning(
+                self, "Results are out of date",
+                "Search again before exporting. The visible results do not match "
+                "the current equipment requirements."
+            )
+            return
         fmt = self.export_format.currentText()
 
         # ═══ Word: detailed report for SELECTED model ONLY ═══
@@ -5141,7 +5188,22 @@ class App(QMainWindow):
         return preserved
 
     def _add_to_selection(self):
-        """Snapshot the currently selected row + current design conditions."""
+        """Stage one current, suitable catalog row as an unconfirmed cart item."""
+        if not self._legacy_results_are_current():
+            QMessageBox.warning(
+                self, "Results are out of date",
+                "Search again before adding a unit. Current inputs differ from "
+                "the requirements used to calculate these results."
+            )
+            return
+        selected_rows = self.table.selectionModel().selectedRows()
+        if len(selected_rows) > 1:
+            QMessageBox.information(
+                self, "Multiple rows selected",
+                "Use Combine Units to add multiple models together. "
+                "Add Selected Row accepts exactly one row."
+            )
+            return
         if self.selected_row < 0:
             QMessageBox.information(
                 self,
@@ -5212,18 +5274,21 @@ class App(QMainWindow):
         except (TypeError, ValueError):
             klass = 0.0
 
-        # ── [NEW] Warn before adding a NOT SUITABLE row ──
-        if status == "NOT SUITABLE":
-            reply = QMessageBox.question(
+        manual_override_reason = ""
+        if status not in {"⭐ BEST MATCH", "SUITABLE"}:
+            manual_override_reason, override_ok = QInputDialog.getText(
                 self,
-                "Not Suitable",
-                f"The model “{model_name}” is NOT SUITABLE for this load.\n\n"
-                f"Reason: {reason or '(no details)'}\n\n"
-                f"Add it to the cart anyway?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                "Manual Engineering Override",
+                "This model is NOT SUITABLE. Enter a review reason to stage it "
+                "as an unconfirmed item (it will not be engineering-approved):",
             )
-            if reply != QMessageBox.Yes:
+            manual_override_reason = manual_override_reason.strip()
+            if not override_ok or not manual_override_reason:
+                QMessageBox.information(
+                    self, "Override reason required",
+                    "A non-suitable model cannot be staged without a documented "
+                    "manual review reason."
+                )
                 return
 
         # Ask for the system name
@@ -5290,6 +5355,7 @@ class App(QMainWindow):
             "outdoor": int(self.outdoor_temp.currentText()),
             "fan": self.fan_speed.currentText(),
             "status": status,
+            "manual_override_reason": manual_override_reason or None,
             "floor_area_ft2": (
                 self.systems[self._current_system_idx].get("floor_area_ft2", 0.0)
                 if (self.systems and 0 <= self._current_system_idx < len(self.systems))
@@ -5351,6 +5417,12 @@ class App(QMainWindow):
         }
 
     def _combine_units(self):
+        if not self._legacy_results_are_current():
+            QMessageBox.warning(
+                self, "Results are out of date",
+                "Search again before combining units."
+            )
+            return
         rows = sorted({i.row() for i in self.table.selectedIndexes()})
         if not rows:
             QMessageBox.information(
@@ -5361,6 +5433,25 @@ class App(QMainWindow):
             )
             return
         units = [self._unit_from_row(r) for r in rows]
+        unsuitable = [u["model"] for u in units
+                      if u["status"] not in {"⭐ BEST MATCH", "SUITABLE"}]
+        if unsuitable:
+            QMessageBox.warning(
+                self, "Unsuitable candidates selected",
+                "Remove these NOT SUITABLE candidates before combining: "
+                + ", ".join(unsuitable)
+            )
+            return
+        catalogs = {u["catalog"] for u in units}
+        supplies = {u["power"] for u in units if u["power"]}
+        if len(catalogs) > 1 or len(supplies) > 1:
+            QMessageBox.warning(
+                self, "Incompatible unit group",
+                "Combine Units currently requires one catalog family and a "
+                "consistent power-supply specification. Select compatible "
+                "models from the same catalog family."
+            )
+            return
         req = {
             "total": ui_shell._num(self.btu.text()) * (1 + self.capm.value() / 100),
             "sens": ui_shell._num(self.sens.text()) * (1 + self.safm.value() / 100),
@@ -5374,6 +5465,44 @@ class App(QMainWindow):
         import math
 
         from airflow_utils import combine_selected_unit_airflow
+
+        if not self._legacy_results_are_current():
+            QMessageBox.warning(
+                self, "Results are out of date",
+                "The requirements changed while the combination was open. "
+                "Search again and rebuild the combination."
+            )
+            return
+        if not units or any(
+            u.get("status") not in {"⭐ BEST MATCH", "SUITABLE"} for u in units
+        ):
+            QMessageBox.warning(
+                self, "Invalid combination",
+                "Only suitable catalog candidates can be combined."
+            )
+            return
+        if len({u.get("catalog") for u in units}) > 1:
+            QMessageBox.warning(
+                self, "Incompatible catalog families",
+                "A combined selection must use one catalog family."
+            )
+            return
+        override_reason = ""
+        if not covers:
+            override_reason, override_ok = QInputDialog.getText(
+                self, "Under-capacity Combination Override",
+                "The combined units do not cover every entered requirement. "
+                "Enter a documented engineering review reason to stage this "
+                "combination as NOT SUITABLE / unconfirmed:"
+            )
+            override_reason = override_reason.strip()
+            if not override_ok or not override_reason:
+                QMessageBox.information(
+                    self, "Override reason required",
+                    "An under-capacity combination cannot be staged without "
+                    "a documented review reason."
+                )
+                return
 
         def _num(widget):
             try:
@@ -5449,14 +5578,19 @@ class App(QMainWindow):
             "airflow_source": "combined selected catalog airflow points",
             "airflow_provenance": combined_airflow["status"],
             "airflow_esp_inwg": (
-                units[0].get("airflow_esp_inwg") if units else None),
+                units[0].get("airflow_esp_inwg")
+                if combined_airflow["status"] == "unverified_catalog_points"
+                else None),
             "requested_esp_inwg": _num(self.esp),
             "fan_speed_resolved": (
-                units[0].get("fan_speed_resolved") if units else None),
+                units[0].get("fan_speed_resolved")
+                if combined_airflow["status"] == "unverified_catalog_points"
+                else None),
             "esp": _num(self.esp),
             "outdoor": int(self.outdoor_temp.currentText()),
             "fan": self.fan_speed.currentText(),
             "status": "SUITABLE (combined)" if covers else "NOT SUITABLE (combined)",
+            "manual_override_reason": override_reason or None,
             "combined_sens": tot["sens"],
             "combined_cfm": tot["flow"],
             "units": [dict(u) for u in units],
@@ -5484,7 +5618,13 @@ class App(QMainWindow):
                 self._go_to_next_pending()
 
     def _add_best_match(self):
-        """Pick the first SUITABLE row automatically and add it to the cart."""
+        """Pick the first current SUITABLE row automatically and add it to the cart."""
+        if not self._legacy_results_are_current():
+            QMessageBox.warning(
+                self, "Results are out of date",
+                "Search again before adding the best match."
+            )
+            return
         if self.table.rowCount() == 0:
             QMessageBox.information(self, "No Results", "Run a search first.")
             return
