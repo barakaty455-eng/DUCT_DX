@@ -4724,12 +4724,17 @@ class App(QMainWindow):
         if not last:
             self._update_sort_indicator()
             return
+        # Sorting only reorders the cached snapshot; it must never certify
+        # old results against requirements that changed after the search.
+        source_signature = getattr(self, "_results_signature", None)
         keep = None
         if 0 <= getattr(self, "selected_row", -1) < self.table.rowCount():
             m, c = self.table.item(self.selected_row, 2), self.table.item(
                 self.selected_row, 1)
             keep = (m.text(), c.text()) if m and c else None
         self.render(*last)
+        self._results_signature = source_signature
+        ui_shell.refresh_stale_banner(self)
         if keep:
             for r in range(self.table.rowCount()):
                 m, c = self.table.item(r, 2), self.table.item(r, 1)
