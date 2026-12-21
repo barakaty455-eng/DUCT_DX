@@ -211,6 +211,39 @@ class IndoorUnitPlacement:
             raise ValueError("Indoor Unit indoor_unit_id must be non-empty")
 
 
+@dataclass
+class OutdoorUnitPlacement:
+    """Site-coordinate Outdoor Unit placement linked to one canonical room/system.
+
+    Coordinates intentionally are not checked against the room polygon: an
+    Outdoor Unit may be on a roof, balcony, service yard, or elsewhere on site.
+    """
+
+    x_m: float
+    y_m: float
+    system_id: str
+    project_room_id: str
+    rotation_deg: float = 0.0
+    component_id: str = field(default_factory=new_entity_id)
+
+    def __post_init__(self):
+        self.component_id = str(self.component_id or "").strip()
+        self.system_id = str(self.system_id or "").strip()
+        self.project_room_id = str(self.project_room_id or "").strip()
+        if not self.component_id:
+            raise ValueError("Outdoor Unit component_id must be non-empty")
+        if not self.system_id:
+            raise ValueError("Outdoor Unit system_id must be non-empty")
+        if not self.project_room_id:
+            raise ValueError("Outdoor Unit project_room_id must be non-empty")
+        values = (self.x_m, self.y_m, self.rotation_deg)
+        if not all(math.isfinite(float(value)) for value in values):
+            raise ValueError("Outdoor Unit site coordinates and rotation must be finite")
+        self.x_m = float(self.x_m)
+        self.y_m = float(self.y_m)
+        self.rotation_deg = float(self.rotation_deg)
+
+
 def _center_saved_component(item, kind):
     x_m, y_m = float(item["x_m"]), float(item["y_m"])
     rotation = float(item.get("rotation_deg", 0.0))
@@ -242,6 +275,8 @@ class Room:
     air_distribution_screening: dict[str, object] = field(default_factory=dict)
     dampers: list = field(default_factory=list)
     indoor_units: list = field(default_factory=list)
+    outdoor_units: list = field(default_factory=list)
+    system_id: str | None = None
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
@@ -344,6 +379,7 @@ class Room:
         data = {
             "name": self.name,
             "canonical_room_id": self.canonical_room_id,
+            "system_id": self.system_id,
             "geometry_revision": self.geometry_revision,
             "height": self.height,
             "wall_thickness": self.wall_thickness,
@@ -398,6 +434,15 @@ class Room:
                  "rotation_deg": item.rotation_deg, "anchor": "center"}
                 for item in self.indoor_units
             ],
+            "outdoor_units": [
+                {"component_id": item.component_id,
+                 "system_id": item.system_id,
+                 "project_room_id": item.project_room_id,
+                 "x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg,
+                 "coordinate_space": "site"}
+                for item in self.outdoor_units
+            ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
             "engineering_status": self.engineering_status,
@@ -408,11 +453,24 @@ class Room:
     @staticmethod
     def from_dict(d):
         d = ensure_indoor_unit_ids(d)
+        legacy_height_migration = False
+        saved_height = d.get("height")
+        if saved_height is None:
+            # Pre-canonical project files historically used Room's 2.80 m
+            # default. Preserve those files, but never treat that value as
+            # verified engineering input: force review and invalidate layouts.
+            if d.get("canonical_room_id") or d.get("system_id"):
+                raise ValueError(
+                    "Canonical Room ceiling height is missing; an explicit verified "
+                    "height is required.")
+            saved_height = 2.80
+            legacy_height_migration = True
         r = Room(
             name=d.get("name", "Room"),
             canonical_room_id=d.get("canonical_room_id"),
+            system_id=d.get("system_id"),
             geometry_revision=d.get("geometry_revision"),
-            height=float(d.get("height", 2.80)),
+            height=float(saved_height),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
             walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
             origin=tuple(float(value) for value in d.get("origin", (0.0, 0.0))),
@@ -423,6 +481,14 @@ class Room:
             air_distribution_screening=dict(
                 d.get("air_distribution_screening", {}) or {}),
         )
+        if legacy_height_migration:
+            r.layout_stale = True
+            r.layout_validation_errors = list(dict.fromkeys(
+                [*r.layout_validation_errors,
+                 "Legacy project migrated with an unverified 2.80 m ceiling-height assumption; "
+                 "confirm the actual height and recalculate all affected results."]
+            ))
+            r.engineering_status = "LEGACY_MIGRATED_UNVERIFIED"
         if r.canonical_room_id:
             for kind in ("diffusers", "returns"):
                 for item in d.get(kind, []):
@@ -504,6 +570,27 @@ class Room:
             )
             for item in d.get("indoor_units", [])
         ]
+        r.outdoor_units = [
+            OutdoorUnitPlacement(
+                x_m=float(item["x_m"]),
+                y_m=float(item["y_m"]),
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+                component_id=str(item["component_id"]),
+                system_id=str(item["system_id"]),
+                project_room_id=str(item["project_room_id"]),
+            )
+            for item in d.get("outdoor_units", [])
+        ]
+        if r.canonical_room_id:
+            for placement in r.outdoor_units:
+                if placement.project_room_id != r.canonical_room_id:
+                    raise ValueError(
+                        "Outdoor Unit project_room_id does not match its Room.")
+        if r.system_id:
+            for placement in r.outdoor_units:
+                if placement.system_id != r.system_id:
+                    raise ValueError(
+                        "Outdoor Unit system_id does not match its Room system.")
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -1770,12 +1857,18 @@ class RoomDesignerDialog(QDialog):
                  n_target_provider: Callable[[RoomLayout], object | None] | None = None,
                  return_spec_provider: Callable[[RoomLayout], object | None] | None = None,
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2):
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                 system_id: str | None = None,
+                 project_room_id: str | None = None,
+                 allow_demo_room: bool = False):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
         self.resize(1340, 820)
         self.system_cfm = system_cfm
         self.system_name = system_name
+        self.system_id = str(system_id or "")
+        self.project_room_id = str(
+            project_room_id or (room_data or {}).get("canonical_room_id") or "")
         self.n_target = n_target
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
@@ -1796,8 +1889,20 @@ class RoomDesignerDialog(QDialog):
 
         if room_data and isinstance(room_data, dict):
             self.room = Room.from_dict(room_data)
+            if self.project_room_id and (
+                    self.room.canonical_room_id != self.project_room_id):
+                raise ValueError("Room data does not match the supplied project_room_id.")
+            if self.system_id and self.room.system_id and (
+                    self.room.system_id != self.system_id):
+                raise ValueError("Room data belongs to a different system_id.")
+            if self.system_id:
+                self.room.system_id = self.system_id
             self.layout_stale = self.room.layout_stale
         else:
+            if not allow_demo_room:
+                raise ValueError(
+                    "Room Designer requires canonical room data with an explicit ceiling height. "
+                    "Use CAD Room Studio to import or restore a ProjectRoom first.")
             self.layout_validation_errors = []
             self.room = default_cad_room()
             self.layout_stale = False
@@ -1843,6 +1948,22 @@ class RoomDesignerDialog(QDialog):
         self._canvas_refresh_timer.timeout.connect(
             self._flush_canvas_refresh)
         self.build_ui()
+
+    def accept(self):
+        """Apply the same engineering save gates before closing the designer."""
+        try:
+            result = self.get_result_data()
+            blockers = list(result.get("apply_blockers", []))
+        except (KeyError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Room layout not saved", str(exc))
+            return
+        if blockers:
+            QMessageBox.warning(
+                self, "Room layout is not ready",
+                "Resolve these issues before saving the Studio draft:\n"
+                + "\n".join(str(reason) for reason in blockers))
+            return
+        super().accept()
 
     def done(self, result):
         self._canvas_refresh_timer.stop()
@@ -1994,6 +2115,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_window = QPushButton("🪟 Place Window")
         self.btn_damper = QPushButton("Place Damper")
         self.btn_indoor_unit = QPushButton("Place Indoor Unit")
+        self.btn_outdoor_unit = QPushButton("Place Outdoor Unit (Site)")
         component_help = (
             "Click to place the component center; select and drag to move, "
             "press R to rotate 90°, Delete or right-click to remove.")
@@ -2021,6 +2143,7 @@ class RoomDesignerDialog(QDialog):
         tb.addWidget(self.btn_window)
         tb.addWidget(self.btn_damper)
         tb.addWidget(self.btn_indoor_unit)
+        tb.addWidget(self.btn_outdoor_unit)
         tb.addSeparator()
         tb.addWidget(self.btn_auto_dist)
         tb.addWidget(self.btn_fit)
@@ -2039,6 +2162,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_window.clicked.connect(self.set_window_mode)
         self.btn_damper.clicked.connect(self.set_damper_mode)
         self.btn_indoor_unit.clicked.connect(self.set_indoor_unit_mode)
+        self.btn_outdoor_unit.clicked.connect(self.prompt_add_outdoor_unit)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
@@ -2772,6 +2896,53 @@ class RoomDesignerDialog(QDialog):
         self.room.walls.append(Wall(2.0, 0.0))
         self.update_ui_from_room()
 
+    def prompt_add_outdoor_unit(self):
+        """Collect explicit site coordinates; an Outdoor Unit is not room-contained."""
+        if not self.project_room_id or not self.system_id:
+            QMessageBox.warning(
+                self, "Outdoor Unit placement unavailable",
+                "A canonical project_room_id and active system_id are required.")
+            return
+        x_m, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit site position", "Site X coordinate (m):",
+            0.0, -1000000.0, 1000000.0, 3)
+        if not ok:
+            return
+        y_m, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit site position", "Site Y coordinate (m):",
+            0.0, -1000000.0, 1000000.0, 3)
+        if not ok:
+            return
+        rotation, ok = QInputDialog.getDouble(
+            self, "Outdoor Unit orientation", "Rotation (degrees):",
+            0.0, -360.0, 360.0, 1)
+        if not ok:
+            return
+        try:
+            placement = OutdoorUnitPlacement(
+                x_m=x_m, y_m=y_m, rotation_deg=rotation,
+                system_id=self.system_id,
+                project_room_id=self.project_room_id)
+            self.room.outdoor_units.append(placement)
+            self.update_ui_from_room()
+            QMessageBox.information(
+                self, "Outdoor Unit added",
+                f"Outdoor Unit {placement.component_id} saved in site coordinates. "
+                "It is intentionally not constrained to the room polygon.")
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Invalid Outdoor Unit", str(exc))
+
+    def add_outdoor_unit_at(self, x_m, y_m, *, rotation_deg=0.0):
+        """Programmatic site-coordinate placement, intentionally outside room bounds."""
+        if not self.project_room_id or not self.system_id:
+            raise ValueError("Outdoor Unit placement requires canonical room and system IDs.")
+        placement = OutdoorUnitPlacement(
+            x_m=float(x_m), y_m=float(y_m), rotation_deg=float(rotation_deg),
+            system_id=self.system_id, project_room_id=self.project_room_id)
+        self.room.outdoor_units.append(placement)
+        self.update_ui_from_room()
+        return placement
+
     def get_result_data(self):
         room_w_ft, room_l_ft, _ = self.room.equivalent_rect_ft()
         self.room.layout_stale = self.layout_stale
@@ -2782,8 +2953,21 @@ class RoomDesignerDialog(QDialog):
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
         room_dict["engineering_status"] = "PRELIMINARY"
-        room_dict["air_distribution_screening"] = dict(
+        screening = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
+        screening.update({
+            "project_room_id": self.room.canonical_room_id,
+            "system_id": self.room.system_id,
+            "geometry_revision": self.room.geometry_revision,
+            "diffuser_option_key": self.active_option_key,
+            "operating_point_signature": self.active_operating_point_signature,
+            "coverage_status": "not_calculated",
+            "coverage_note": (
+                "This result is throw screening only. Spatial jet trajectory, "
+                "ADPI, and room coverage are not calculated by this workflow."
+            ),
+        })
+        room_dict["air_distribution_screening"] = screening
         from room_designer_engineering import room_layout_apply_blockers
         apply_blockers = room_layout_apply_blockers(
             geometry_valid=self.room.geometry.is_valid,
@@ -2815,8 +2999,7 @@ class RoomDesignerDialog(QDialog):
             "engineering_status": "PRELIMINARY",
             "selected_diffuser_option_key": self.active_option_key,
             "selected_operating_point_signature": self.active_operating_point_signature,
-            "air_distribution_screening": dict(
-                self.active_throw_calculation or self.room.air_distribution_screening),
+            "air_distribution_screening": dict(screening),
             "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
@@ -2856,12 +3039,23 @@ class RoomDesignerDialog(QDialog):
                  "stale": ret.stale, "stale_reason": ret.stale_reason}
                 for ret in self.room.returns
             ],
+            "outdoor_units": [
+                {"component_id": item.component_id,
+                 "system_id": item.system_id,
+                 "project_room_id": item.project_room_id,
+                 "x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg,
+                 "coordinate_space": "site"}
+                for item in self.room.outdoor_units
+            ],
         }
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.dlg = RoomDesignerDialog(self, system_name="Standalone Test", system_cfm=1200)
+        self.dlg = RoomDesignerDialog(
+            self, system_name="Standalone Test", system_cfm=1200,
+            allow_demo_room=True)
         self.setCentralWidget(self.dlg)
         self.setWindowTitle("Room Designer Standalone")
         self.resize(1340, 840)

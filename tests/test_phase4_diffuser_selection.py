@@ -39,12 +39,16 @@ def test_dynamic_catalog_can_be_added_and_disabled_without_engine_change():
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 400, "total_pressure_inwg": 0.10,
                 "throw_max_ft": 16, "nc_numeric": 24, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
                 "nc_basis_verified": True, "throw_basis_verified": True,
             },
             {
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 500, "total_pressure_inwg": 0.12,
                 "throw_max_ft": 18, "nc_numeric": 25, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
                 "nc_basis_verified": True, "throw_basis_verified": True,
             },
         ),
@@ -158,6 +162,8 @@ def test_quality_gate_rejects_unresolved_operating_point_data(overrides, require
         "model_id": "X", "family": "supply", "neck_size": "10 in",
         "airflow_cfm": 400, "total_pressure_inwg": 0.1,
         "throw_max_ft": 12, "nc_numeric": 25, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
         "nc_basis_verified": True, "throw_basis_verified": True,
     }
     record.update(overrides)
@@ -172,6 +178,42 @@ def test_quality_gate_rejects_unresolved_operating_point_data(overrides, require
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
 
+@pytest.mark.parametrize("approval_fields, expected", [
+    ({"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ({"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+    ({"automatic_selection_approved": None, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ({"automatic_selection_approved": True},
+     "family_engine_approved"),
+    ({}, "automatic_selection_approved"),
+])
+def test_automatic_selection_requires_explicit_catalog_and_family_approval(
+    approval_fields, expected,
+):
+    record = {
+        "model_id": "APPROVAL-GATE", "family": "supply", "neck_size": "10 in",
+        "airflow_cfm": 400, "total_pressure_inwg": 0.1,
+        "throw_max_ft": 12, "nc_numeric": 25,
+        "verification_status": "verified",
+        "nc_basis_verified": True, "throw_basis_verified": True,
+    }
+    # Approval flags are deliberately absent unless each parameterized case
+    # explicitly supplies them; absence must fail closed just like False.
+    record.update(approval_fields)
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="approval", manufacturer="Vendor", version="1", records=(record,),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="approval",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any(expected in reason for reason in result.rejection_reasons)
+
+
 def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
     registry = DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="acoustic-bracket", manufacturer="Vendor", version="1",
@@ -179,11 +221,15 @@ def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
             {"model_id": "X", "family": "supply", "neck_size": "10 in",
              "airflow_cfm": 400, "total_pressure_inwg": 0.10,
              "throw_max_ft": 12, "nc_numeric": 24,
-             "verification_status": "verified", "nc_basis_verified": True},
+             "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True, "nc_basis_verified": True},
             {"model_id": "X", "family": "supply", "neck_size": "10 in",
              "airflow_cfm": 500, "total_pressure_inwg": 0.20,
              "throw_max_ft": 20, "nc_numeric": 25,
-             "verification_status": "verified", "nc_basis_verified": True},
+             "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True, "nc_basis_verified": True},
         ),
     ),))
     service = DiffuserSelectionService(registry)
@@ -239,4 +285,130 @@ def test_invalid_request_fields_are_rejected_without_raising(overrides, expected
     result = DiffuserSelectionService().select(request)
 
     assert result.status is DiffuserSelectionStatus.INVALID_REQUEST
+    assert any(expected in reason for reason in result.rejection_reasons)
+
+
+def test_default_registry_exposes_2026_source_for_review_but_not_selection():
+    from diffuser_selection.service import default_diffuser_registry
+
+    registry = default_diffuser_registry()
+    catalog = registry.get("al_andalosia_air_outlets_2026")
+
+    assert len(catalog.records) == 630
+    assert catalog.enabled is False
+    assert catalog.source_file.endswith("operating_points.json")
+    assert all(
+        point["verification_status"] != "verified"
+        for point in catalog.records
+    )
+    assert all(point["throw_max_ft"] is None for point in catalog.records)
+    assert any(point["throw_label"] for point in catalog.records)
+    assert any(point["source_pdf_page"] for point in catalog.records)
+    assert sum(point["source_data_user_reviewed"] for point in catalog.records) == 540
+    assert all(
+        not point["source_data_user_reviewed"]
+        for point in catalog.records if point["family"] in {"round_ccd_supply"}
+    )
+
+    # Explicitly requesting the disabled catalog still cannot bypass its
+    # disabled state or the per-point verification gate.
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=50,
+        equipment_airflow_cfm=995,
+        catalog_id="al_andalosia_air_outlets_2026",
+        family="square_scd1_scd2_supply",
+    ))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+
+
+def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():
+    from diffuser_selection.service import _al_andalosia_2026_selection_records
+
+    records = _al_andalosia_2026_selection_records()
+    assert len(records) == 630
+    nc_label = next(point for point in records if point["nc_label"] == "<15")
+    assert nc_label["nc_numeric"] is None
+    assert nc_label["throw_max_ft"] is None
+    assert nc_label["throw_label"]
+    assert nc_label["source_pdf"]
+    assert nc_label["source_table_id"]
+    assert nc_label["source_row_id"]
+
+
+
+
+
+def test_round_ccd_records_are_linked_to_selection_service_and_blocked():
+    from diffuser_selection.service import _al_andalosia_2026_selection_records, default_diffuser_registry
+    records = _al_andalosia_2026_selection_records()
+    round_points = [p for p in records if p["family"] == "round_ccd_supply"]
+    assert len(round_points) == 90
+    sample = next(p for p in round_points if p["neck_size"] == "12 in" and p["neck_velocity_fpm"] == 300)
+    assert sample["airflow_cfm"] == 225
+    assert sample["airflow_basis"] == "printed_per_diffuser_total; neck_velocity_reference=An"
+    assert sample["source_pdf_sha256"] == "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4"
+    assert sample["an_ft2"] == 0.785
+    assert sample["ak_ft2"] == 0.38
+    assert sample["velocity_pressure_inwg"] == 0.007
+    assert sample["total_pressure_inwg"] == 0.026
+    assert sample["throw_max_ft"] is None
+    assert sample["nc_numeric"] is None
+    assert sample["automatic_selection_approved"] is False
+    registry = default_diffuser_registry()
+    catalog = registry.get("al_andalosia_air_outlets_2026")
+    assert len(catalog.records) == 630
+    assert catalog.enabled is False
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=225,
+        equipment_airflow_cfm=995, catalog_id="al_andalosia_air_outlets_2026",
+        family="round_ccd_supply",
+    ))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+
+
+@pytest.mark.parametrize("endpoint, approval_fields, expected", [
+    ("high", {"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ("high", {"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+    ("high", {"automatic_selection_approved": True},
+     "family_engine_approved"),
+    ("low", {"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ("low", {"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+])
+def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
+    endpoint, approval_fields, expected,
+):
+    low = {
+        "model_id": "BRACKET-APPROVAL", "family": "supply", "neck_size": "10 in",
+        "airflow_cfm": 300, "total_pressure_inwg": 0.10,
+        "throw_max_ft": 12, "nc_numeric": 24,
+        "verification_status": "verified",
+        "automatic_selection_approved": True, "family_engine_approved": True,
+        "nc_basis_verified": True, "throw_basis_verified": True,
+    }
+    high = {
+        **low, "airflow_cfm": 500, "total_pressure_inwg": 0.20,
+        "throw_max_ft": 20, "nc_numeric": 25,
+    }
+    target = low if endpoint == "low" else high
+    # high starts as a copy of low. Remove omitted approval fields so this
+    # case tests absence instead of inheriting the lower endpoint's approval.
+    for field in ("automatic_selection_approved", "family_engine_approved"):
+        if field not in approval_fields:
+            target.pop(field, None)
+    target.update(approval_fields)
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="bracket-approval", manufacturer="Vendor", version="1",
+        records=(low, high),
+    ),))
+
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="bracket-approval", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)

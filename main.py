@@ -794,7 +794,7 @@ class DiffuserCandidateComparisonDialog(QDialog):
 
     HEADERS = (
         "Model", "Size", "Qty", "CFM / ea", "Neck FPM", "ΔP",
-        "NC", "T50/L", "Table 4", "Screening", "Reason",
+        "Acoustics", "Legacy proxy/L", "Table 4", "Screening", "Reason",
     )
 
     def __init__(self, candidates, selected_key=None, parent=None):
@@ -824,9 +824,15 @@ class DiffuserCandidateComparisonDialog(QDialog):
             nc_limit = getattr(candidate, "max_nc_limit", None)
             if nc_limit is None:
                 nc_limit = rationale.get("room_nc_limit")
+            nc_value = candidate.nc_estimated
             nc_ok = (
-                nc_limit is None
-                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+                nc_value is not None
+                and (nc_limit is None
+                     or nc_value <= float(nc_limit) + 1e-9)
+            )
+            if nc_value is None:
+                warnings.append(
+                    "Numeric NC is not published; acoustic compliance cannot be verified.")
             table4_warnings = [
                 warning for warning in warnings
                 if "Table 4" in warning or warning.startswith("Supply ΔT ")
@@ -851,7 +857,9 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                (f"NC {nc_value:.0f} ({'Pass' if nc_ok else 'Review'})"
+                 if nc_value is not None
+                 else str(getattr(candidate, "nc_label", None) or "Not published (Review)")),
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
                 table4_status,
@@ -1076,6 +1084,9 @@ class App(QMainWindow):
         self.duct_design_page.fitting_inputs_edit_requested.connect(
             self._on_p4_fitting_inputs_edit_requested
         )
+        self.duct_design_page.airflow_allocation_edit_requested.connect(
+            self._on_p4_airflow_allocation_edit_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1104,12 +1115,18 @@ class App(QMainWindow):
     def _refresh_catalog_verification_status(self):
         """Display catalog provenance after verification in a worker thread."""
         if not hasattr(self, "catalog_status_indicator"):
-            self.catalog_status_indicator = QLabel()
+            self.catalog_status_indicator = QPushButton("Catalogs: review")
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
             self.catalog_status_indicator.setMinimumWidth(0)
-            self.catalog_status_indicator.setMaximumWidth(220)
+            self.catalog_status_indicator.setMaximumWidth(260)
             self.catalog_status_indicator.setSizePolicy(
                 QSizePolicy.Maximum, QSizePolicy.Preferred
+            )
+            self.catalog_status_indicator.setToolTip(
+                "Open the Al-Andalosia 2026 source diffuser review table."
+            )
+            self.catalog_status_indicator.clicked.connect(
+                self._show_al_andalosia_2026_review
             )
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
         if self._catalog_verification_worker is not None:
@@ -1140,6 +1157,22 @@ class App(QMainWindow):
         self.catalog_status_indicator.setToolTip(format_status_tooltip(results))
         self.catalog_status_indicator.setStyleSheet(
             "color: #fbbf24;" if warning else "color: #86efac;")
+
+    def _show_al_andalosia_2026_review(self):
+        """Open the read-only source review without enabling selection."""
+        try:
+            from catalog.al_andalosia_2026_review import create_review_dialog
+
+            dialog = create_review_dialog(self)
+            dialog.exec()
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Could not open Al-Andalosia diffuser review")
+            QMessageBox.warning(
+                self,
+                "Diffuser catalog review unavailable",
+                f"The Al-Andalosia 2026 review could not be opened: {exc}",
+            )
 
     def _on_catalog_verification_error(self, message):
         self.catalog_status_indicator.setText("Catalogs: error")
@@ -1321,10 +1354,22 @@ class App(QMainWindow):
                 for canonical in self.project_room_service.list_all_rooms():
                     relation = self.project_room_service.relationship(canonical.room_id)
                     mapping = (relation.get("source_mappings") or {}).get("hap", {})
+                    hap_source_id = str(
+                        (room.extraction_metadata or {}).get("hap_source_identity")
+                        or room.room_id or ""
+                    ).strip()
                     if (mapping.get("status") == "confirmed"
-                            and mapping.get("source_id") == str(room.room_id)):
+                            and mapping.get("source_id") == hap_source_id):
                         canonical_room_id = canonical.room_id
                         break
+            # Once the project has a canonical room registry, an HAP room
+            # without an explicitly confirmed source mapping must not enter
+            # Equipment Selection under its parser/display ID. That would
+            # create a second identity which P4 allocations cannot safely join.
+            # Keep the legacy fallback only for projects with no canonical
+            # room registry at all.
+            if self.project_room_service.has_rooms and not canonical_room_id:
+                continue
             records.append({
                 "room_id": canonical_room_id or str(room.room_id or "").strip(),
                 "hap_room_id": str(room.room_id or "").strip(),
@@ -1883,6 +1928,234 @@ class App(QMainWindow):
             f"v{evaluation.catalog_version}")
         self.p3_detail.setText("<br>".join(parts))
         self.p3_confirm_btn.setEnabled(evaluation.is_acceptable)
+
+    def _on_p4_airflow_allocation_edit_requested(self):
+        """Edit explicit confirmed-equipment to approved-room airflow allocations."""
+        from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+        from integration.airflow_allocation import (
+            AirflowAllocationRecord,
+            apply_room_airflow_allocations,
+        )
+        from integration.p4_dependency_coordinator import set_p4_allocations
+
+        equipment_options = []
+        room_options = []
+        from room_engineering.room_adapter import CFM_PER_M3_S
+        hap_rooms_by_source = {}
+        for hap_room in self._p3_phase2_rooms():
+            stable_source_id = str(
+                (getattr(hap_room, "extraction_metadata", {}) or {}).get("hap_source_identity")
+                or getattr(hap_room, "room_id", "")
+            ).strip()
+            if stable_source_id:
+                hap_rooms_by_source[stable_source_id] = hap_room
+        selections = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
+        for selection in selections:
+            system_id = str(getattr(selection, "system_id", "") or "")
+            equipment_id = str(getattr(selection, "equipment_id", "") or "")
+            capacity = getattr(selection, "catalog_airflow_cfm", None)
+            if (
+                not system_id or not equipment_id
+                or getattr(selection, "dependency_status", "CURRENT") != "CURRENT"
+                or capacity is None or float(capacity) <= 0
+            ):
+                continue
+            cart_item = self.cart.get(system_id, {})
+            indoor_unit_id = cart_item.get("indoor_unit_id")
+            if not indoor_unit_id:
+                from integration.project_relationships import (
+                    RelationshipStatus,
+                    RelationshipType,
+                )
+                room_links = {
+                    rel.indoor_unit_id
+                    for rel in self.project_relationships.for_room(
+                        str(getattr(selection, "room_id", ""))
+                    )
+                    if (
+                        rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                        and rel.status is RelationshipStatus.RESOLVED
+                        and rel.indoor_unit_id
+                    )
+                }
+                if len(room_links) == 1:
+                    indoor_unit_id = next(iter(room_links))
+            equipment_options.append({
+                "equipment_id": equipment_id,
+                "system_id": system_id,
+                "model": getattr(selection, "model", equipment_id),
+                "equipment_airflow_cfm": float(capacity),
+                "selection_id": getattr(selection, "selection_id", None),
+                "indoor_unit_id": indoor_unit_id,
+            })
+            for room in self.project_room_service.list_rooms(system_id):
+                if not self.project_room_service.is_ready_for_calculation(room.room_id):
+                    continue
+                # Only expose the HAP requirement when it belongs to this exact
+                # confirmed room requirement. Missing data is not inferred.
+                room_relation = self.project_room_service.relationship(room.room_id)
+                hap_mapping = (room_relation.get("source_mappings") or {}).get("hap", {})
+                hap_source_id = (
+                    str(hap_mapping.get("source_id") or "").strip()
+                    if hap_mapping.get("status") == "confirmed" else ""
+                )
+                hap_room = hap_rooms_by_source.get(hap_source_id)
+                hap_airflow = (
+                    getattr(getattr(hap_room, "airflow", None), "supply_m3_s", None)
+                    if hap_room is not None
+                    and str(getattr(hap_room, "system_id", "") or "") == system_id
+                    else None
+                )
+                required = (
+                    float(hap_airflow.value) * CFM_PER_M3_S
+                    if hap_airflow is not None and hap_airflow.value is not None
+                    else None
+                )
+                room_options.append({
+                    "project_room_id": room.room_id,
+                    "system_id": system_id,
+                    "name": room.name,
+                    "required_airflow_cfm": required,
+                    "room_source": room.source,
+                    "hap_source": hap_source_id or None,
+                    "hap_source_report": getattr(hap_room, "source_report", None),
+                    "hap_airflow_provenance": (
+                        {
+                            "source": getattr(hap_airflow, "source", None),
+                            "source_section": getattr(hap_airflow, "source_section", None),
+                            "source_line": getattr(hap_airflow, "source_line", None),
+                            "raw_value": getattr(hap_airflow, "raw_value", None),
+                            "raw_unit": getattr(hap_airflow, "raw_unit", None),
+                            "normalized_value_m3_s": float(hap_airflow.value),
+                            "conversion_factor_to_cfm": CFM_PER_M3_S,
+                        }
+                        if hap_airflow is not None and hap_airflow.value is not None
+                        else {"present": False}
+                    ),
+                })
+
+        if not equipment_options or not room_options:
+            QMessageBox.warning(
+                self,
+                "Airflow Allocation Unavailable",
+                "No current confirmed equipment and approved canonical rooms are "
+                "available in the same project system. Confirm equipment and approve "
+                "the HAP/CAD room mappings first.",
+            )
+            return False
+
+        dialog = AirflowAllocationDialog(
+            equipment_options,
+            room_options,
+            (self._p4_state or {}).get("airflow_allocations", ()),
+            self,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return False
+
+        try:
+            allocations = tuple(
+                AirflowAllocationRecord.from_dict(item)
+                for item in dialog.allocations
+            )
+            previous = tuple(
+                AirflowAllocationRecord.from_dict(item)
+                for item in (self._p4_state or {}).get("airflow_allocations", ())
+            )
+            context = self._equipment_context()
+            from integration.project_relationships import (
+                RelationshipStatus,
+                RelationshipType,
+            )
+            expected_rooms_by_equipment = {}
+            for equipment in equipment_options:
+                equipment_id = str(equipment["equipment_id"])
+                indoor_unit_id = str(equipment.get("indoor_unit_id") or "")
+                if not indoor_unit_id:
+                    continue
+                served_rooms = {
+                    rel.room_id
+                    for rel in context.project_relationships.for_indoor_unit(indoor_unit_id)
+                    if (
+                        rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                        and rel.status is RelationshipStatus.RESOLVED
+                        and rel.room_id
+                    )
+                }
+                if served_rooms:
+                    expected_rooms_by_equipment[equipment_id] = tuple(sorted(served_rooms))
+            apply_room_airflow_allocations(
+                context,
+                allocations,
+                previous_allocations=previous,
+                expected_rooms_by_equipment=expected_rooms_by_equipment,
+            )
+            previous_by_pair = {
+                (item.equipment_id, item.project_room_id): item for item in previous
+            }
+            next_by_pair = {
+                (item.equipment_id, item.project_room_id): item for item in allocations
+            }
+            changed_rooms = {
+                item.project_room_id
+                for pair, item in next_by_pair.items()
+                if (
+                    pair not in previous_by_pair
+                    or not math.isclose(
+                        item.allocated_airflow_cfm,
+                        previous_by_pair[pair].allocated_airflow_cfm,
+                        rel_tol=0.0,
+                        abs_tol=1e-9,
+                    )
+                    or item.allocation_revision != previous_by_pair[pair].allocation_revision
+                )
+            }
+            changed_rooms.update(
+                room_id for equipment_id, room_id in previous_by_pair
+                if (equipment_id, room_id) not in next_by_pair
+            )
+            for room_id in changed_rooms:
+                saved = (self._p4_state or {}).get("diffuser_results", {}).get(room_id)
+                if isinstance(saved, dict):
+                    saved["dependency_status"] = "STALE"
+                    saved["stale_reason"] = (
+                        "Room airflow allocation changed; recalculate diffuser selection."
+                    )
+                    if isinstance(saved.get("diffuser_result"), dict):
+                        saved["diffuser_result"]["dependency_status"] = "STALE"
+                        saved["diffuser_result"]["dependency_reason"] = saved["stale_reason"]
+            for network_entry in ((self._p4_state or {}).get("networks") or {}).values():
+                if not isinstance(network_entry, dict):
+                    continue
+                snapshot = network_entry.get("result_snapshot")
+                if not isinstance(snapshot, dict):
+                    continue
+                if set(snapshot.get("mapped_room_ids") or ()).intersection(changed_rooms):
+                    snapshot["dependency_status"] = "STALE"
+                    snapshot["stale_reason"] = (
+                        "Room airflow allocation changed; recalculate the affected network."
+                    )
+            set_p4_allocations(self._p4_state, allocations)
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Airflow Allocation Blocked",
+                "The allocation was not saved because engineering validation failed:\\n"
+                + str(exc),
+            )
+            return False
+
+        self._unified_dependencies = context.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._render_cart()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Saved {len(allocations)} validated room airflow allocation(s). "
+            "Affected diffuser and duct results are STALE until recalculated."
+        )
+        return True
 
     def _equipment_context(self):
         from integration.equipment_cart_integration import ProjectEquipmentContext
@@ -3077,8 +3350,8 @@ class App(QMainWindow):
     def _restore_cad_drawing_sources(raw_sources):
         """Rebuild only CAD contexts whose persisted source fingerprint still matches."""
         from hashlib import sha256
-
         from duct_design.cad.io import import_dxf
+
         from integration.referential_integrity import CadDrawingContext
 
         if raw_sources is None:
@@ -5510,7 +5783,7 @@ class App(QMainWindow):
             "Fan Speed",
             "Selection Status",
             "Diffuser Status",
-            "T50/L Screening Estimate",
+            "Legacy T50-proxy/L screening",
             "Diffuser ΔT (°F)",
             "Diffuser Warnings / Errors",
         ] + report_builder.SPEC_HEADERS
@@ -6793,12 +7066,21 @@ class App(QMainWindow):
         Return ``(handled, result)`` so the legacy cart/geometry selector is
         retained only as a compatibility path for systems with no P4 allocations.
         """
-        raw_allocations = (getattr(self, "_p4_state", {}) or {}).get(
-            "airflow_allocations", [])
+        from integration.airflow_allocation import (
+            AirflowAllocationRecord,
+            resolve_room_allocation_records,
+        )
+        try:
+            raw_allocations = resolve_room_allocation_records(
+                getattr(self, "cart", {}) or {},
+                getattr(self, "_p4_state", {}) or {},
+                str(sys_name),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            self._show_p4_diffuser_error(sys_name, str(exc))
+            return True, None
         if not raw_allocations:
             return False, None
-
-        from integration.airflow_allocation import AirflowAllocationRecord
 
         confirmed = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
         equipment_ids = {
@@ -7869,13 +8151,17 @@ class App(QMainWindow):
                 f"<ul style='margin:6px 0 0 18px;color:#FDE68A'>"
                 f"{items}</ul></div>"
             )
+        acoustic_display = (
+            f"NC {sel.nc_estimated:.0f} dB"
+            if sel.nc_estimated is not None else sel.nc_label
+        )
         self.diff_metrics_lbl.setText(
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_estimated:.0f} dB<br>"
-            f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
-            f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
+            f"<b>Acoustic result:</b> {acoustic_display}<br>"
+            f"<b>Legacy throw proxy range:</b> {sel.throw_t100_ft:.1f} – "
+            f"{sel.throw_t50_ft:.1f} ft (terminal-velocity basis unverified) &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
             f"<b>ΔT:</b> {dt_html}<br>"
             f"<b>Air pattern:</b> "
@@ -8213,25 +8499,238 @@ class App(QMainWindow):
                 if rooms else "No CAD rooms accepted for this system in the current session."
             )
 
-    def open_cad_workspace_for_current_system(self):
-        """Capture CAD rooms for the active diffuser system only."""
-        system_id = str(self.diff_sys_combo.currentText() or "").strip()
-        if not system_id or system_id not in self.cart:
+    def open_cad_room_studio_for_current_system(self):
+        """Run the single-window CAD Room Studio against one canonical room."""
+        sys_name = str(self.diff_sys_combo.currentText() or "").strip()
+        if not sys_name or sys_name not in self.cart:
             QMessageBox.information(
                 self, "No System Selected",
-                "Select a valid active system from the Diffuser Selection page first.")
+                "Select a valid active system from Diffuser Selection first.")
             return
-        dialog = CADWorkspaceDialog(self)
-        if dialog.exec() != QDialog.Accepted or dialog.workspace_result is None:
+
+        item = self.cart[sys_name]
+        selection = item.get("diffuser_selection") or {}
+        from airflow_utils import design_airflow_cfm
+        from diffuser_calculator import (
+            get_catalog, m_to_ft, option_key, rank_options, select_return_diffusers,
+        )
+        cfm = float(design_airflow_cfm(item) or 0.0)
+        app_key = selection.get("app_key", "office_priv")
+        type_label = selection.get("type_label", "Circular")
+        max_nc = selection.get("max_nc") or None
+        max_dp_raw = selection.get("max_dp")
+        max_dp = None if max_dp_raw is None else float(max_dp_raw)
+        selected_key = str(selection.get("selected_option_key") or "")
+        selected_index_raw = selection.get("selected_option_index")
+        try:
+            selected_index = int(selected_index_raw) if selected_index_raw is not None else -1
+        except (TypeError, ValueError, OverflowError):
+            selected_index = -1
+        sensible = float(item.get("sensible_btu", 0) or 0)
+        sensible_btuh = sensible if sensible > 0 else None
+        return_cfm = float(self.diff_return_cfm.value() or 0.0)
+
+        def selected_diffuser(room_layout):
+            if cfm <= 0 or max_dp is None:
+                return None
+            options = rank_options(
+                cfm, application=app_key, catalog=get_catalog(type_label),
+                max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
+                sensible_load_btuh=sensible_btuh, top=24)
+            if selected_key:
+                return next((option for option in options
+                             if option_key(option) == selected_key), None)
+            if 0 <= selected_index < len(options):
+                return options[selected_index]
+            return None
+
+        def selected_return(room_layout):
+            if return_cfm <= 0 or max_dp is None:
+                return None
+            return select_return_diffusers(
+                return_cfm, application=app_key, max_nc=max_nc,
+                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                floor_area_ft2=room_layout.floor_area_ft2)
+
+        try:
+            from integration.cad_room_studio_dialog import CADRoomStudioDialog
+            dialog = CADRoomStudioDialog(
+                parent=self,
+                project_room_service=self.project_room_service,
+                system_id=sys_name,
+                system_cfm=cfm,
+                system_name=sys_name,
+                existing_room_data=item.get("cad_room_data"),
+                n_target_provider=selected_diffuser,
+                return_spec_provider=selected_return,
+                on_room_identity_resolved=lambda _room: (
+                    self._mark_project_dirty(), self._render_project_rooms()),
+            )
+        except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "CAD Room Studio unavailable", str(exc))
             return
-        self._synchronize_cad_workspace(dialog.workspace_result, system_id)
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            with self.project_room_service.transaction():
+                payload = dialog.get_result_data()
+                result = payload["result"]
+                canonical = payload["project_room"]
+                workspace_result = payload["workspace_result"]
+                from hashlib import sha256
+                from uuid import uuid4
+                from integration.cad_relationship_adapters import CadDrawingIdentity
+                source_path = Path(workspace_result.source_drawing)
+                source_digest = str(workspace_result.source_sha256 or "")
+                if not source_digest:
+                    raise ValueError("The CAD import has no source-time SHA-256 fingerprint.")
+                cad_import = workspace_result.cad_import
+                if cad_import.path != str(source_path):
+                    raise ValueError("CAD source path does not match the shared engineering import.")
+                if sha256(source_path.read_bytes()).hexdigest() != source_digest:
+                    raise ValueError("CAD source changed after the shared document was parsed.")
+                drawing_identity = CadDrawingIdentity(
+                    drawing_id=source_path.stem,
+                    session_id=uuid4().hex,
+                    revision=f"sha256:{source_digest}",
+                    import_fingerprint=source_digest,
+                )
+                if payload["system_id"] != sys_name or canonical.system_id != sys_name:
+                    raise ValueError("Studio result belongs to a different HVAC system.")
+                room_data = dict(result["room_dict"])
+                from room_geometry import RoomGeometry
+                geometry = RoomGeometry.from_dict(room_data)
+                if not geometry.is_valid:
+                    raise ValueError("Room geometry is invalid: " + "; ".join(geometry.validate()))
+                updated = self.project_room_service.update_geometry(
+                    sys_name, canonical.project_room_id, geometry.vertices,
+                    ceiling_height_m=float(result["height_m"]))
+                geometry_changed = updated.geometry_revision != canonical.geometry_revision
+                room_data["canonical_room_id"] = updated.project_room_id
+                room_data["geometry_revision"] = updated.geometry_revision
+                room_data["height"] = float(updated.ceiling_height_m)
+                room_data["system_id"] = sys_name
+
+                for collection in ("diffusers", "returns"):
+                    for placement in room_data.get(collection, []):
+                        placement["canonical_room_id"] = updated.project_room_id
+                        placement["geometry_revision"] = updated.geometry_revision
+                        if geometry_changed:
+                            placement["stale"] = True
+                            placement["stale_reason"] = (
+                                f"Room geometry changed to revision {updated.geometry_revision}; "
+                                "revalidate placement and throw/coverage.")
+                for placement in room_data.get("indoor_units", []):
+                    placement["canonical_room_id"] = updated.project_room_id
+                    placement["geometry_revision"] = updated.geometry_revision
+                for placement in room_data.get("outdoor_units", []):
+                    if placement.get("system_id") != sys_name:
+                        raise ValueError("Outdoor Unit system relation does not match the active system.")
+                    if placement.get("project_room_id") != updated.project_room_id:
+                        raise ValueError("Outdoor Unit project_room_id does not match the Studio room.")
+                    placement["coordinate_space"] = "site"
+
+                self._remember_cad_drawing_source(
+                    source_path, drawing_identity, cad_import)
+                screening = dict(room_data.get("air_distribution_screening") or {})
+                screening["project_room_id"] = updated.project_room_id
+                screening["system_id"] = sys_name
+                if geometry_changed:
+                    screening["stale"] = True
+                    screening["stale_reason"] = (
+                        f"Screening was calculated against geometry revision "
+                        f"{canonical.geometry_revision}; current revision is "
+                        f"{updated.geometry_revision}.")
+                else:
+                    screening["stale"] = False
+                    screening.pop("stale_reason", None)
+                room_data["air_distribution_screening"] = screening
+                room_data["layout_stale"] = bool(
+                    result.get("layout_stale") or geometry_changed)
+                if geometry_changed:
+                    room_data["layout_validation_errors"] = list(dict.fromkeys(
+                        list(result.get("layout_validation_errors", [])) + [
+                            "Room geometry changed during Studio save; diffuser throw/coverage "
+                            "must be recalculated against the new geometry revision."]))
+                item["canonical_room_id"] = updated.project_room_id
+                item["cad_room_data"] = room_data
+                item["floor_area_ft2"] = float(result["area_sqft"])
+                diffuser_selection = item.setdefault("diffuser_selection", {})
+                diffuser_selection["selected_option_key"] = (
+                    result.get("selected_diffuser_option_key") or "")
+                diffuser_selection["selected_operating_point_signature"] = (
+                    result.get("selected_operating_point_signature") or "")
+                diffuser_selection["air_distribution_screening"] = screening
+                diffuser_selection["layout_stale"] = room_data["layout_stale"]
+                diffuser_records = list(room_data.get("diffusers", []))
+                diffuser_selection["positions_m"] = [
+                    (float(row["x_m"]), float(row["y_m"]))
+                    for row in diffuser_records]
+                diffuser_selection["positions"] = [
+                    (m_to_ft(float(row["x_m"])), m_to_ft(float(row["y_m"])))
+                    for row in diffuser_records]
+                diffuser_selection["qty"] = len(diffuser_records)
+                if geometry_changed or room_data["layout_stale"]:
+                    diffuser_selection["success"] = False
+                    diffuser_selection["status"] = "stale_room_geometry_or_layout"
+                self.diff_canvas.positions = list(diffuser_selection["positions"])
+                if not geometry_changed and not room_data["layout_stale"]:
+                    dependency = self.project_room_service.dependency_state(
+                        updated.project_room_id)["diffuser"]
+                    revision = int(dependency["revision"]) + 1
+                    placement_value = {
+                        "system_id": sys_name,
+                        "project_room_id": updated.project_room_id,
+                        "geometry_revision": updated.geometry_revision,
+                        "selected_option_key": diffuser_selection["selected_option_key"],
+                        "operating_point_signature": (
+                            diffuser_selection["selected_operating_point_signature"]),
+                        "diffusers": diffuser_records,
+                        "returns": room_data.get("returns", []),
+                    }
+                    self.project_room_service.record_dependency(
+                        updated.project_room_id, "diffuser", revision=revision,
+                        input_value=placement_value, result_value=placement_value,
+                        upstream={"geometry": updated.geometry_revision})
+                    self.project_room_service.invalidate_dependencies(
+                        updated.project_room_id, source="diffuser",
+                        source_revision=revision,
+                        reason="CAD Room Studio diffuser/return layout changed.")
+                self.diff_canvas.cad_room = room_data
+                self.diff_width.blockSignals(True)
+                self.diff_length.blockSignals(True)
+                self.diff_height.blockSignals(True)
+                self.diff_width.setValue(round(float(result["room_w_ft"]), 1))
+                self.diff_length.setValue(round(float(result["room_l_ft"]), 1))
+                self.diff_height.setValue(round(float(result["height_ft"]), 1))
+                self.diff_width.blockSignals(False)
+                self.diff_length.blockSignals(False)
+                self.diff_height.blockSignals(False)
+                self._mark_project_dirty()
+                self._render_project_rooms()
+                if room_data["layout_stale"]:
+                    self.status.setText(
+                        f"CAD Room Studio saved for {sys_name}; geometry/placement review is required.")
+                    self.status.setStyleSheet("color: #fbbf24;")
+                else:
+                    self.status.setText(
+                        f"CAD Room Studio saved: {updated.name} — "
+                        f"{result['area_m2']:.2f} m² — {updated.project_room_id}")
+                    self.status.setStyleSheet("color: #34d399;")
+                self._refresh_shell()
+        except (KeyError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "CAD Room Studio save rejected", str(exc))
+
+    def open_cad_workspace_for_current_system(self):
+        """Backward-compatible entry point redirected to the unified Studio."""
+        self.open_cad_room_studio_for_current_system()
 
     def _synchronize_cad_workspace(self, workspace_result, system_id):
         """Apply only user-confirmed CAD source-to-canonical room mappings."""
         from hashlib import sha256
         from uuid import uuid4
 
-        from duct_design.cad.io import import_dxf
         from integration.cad_relationship_adapters import CadDrawingIdentity
         from integration.cad_room_synchronization import (
             CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
@@ -8240,7 +8739,19 @@ class App(QMainWindow):
         source_path = Path(workspace_result.source_drawing)
         try:
             source_bytes = source_path.read_bytes()
-            cad_import = import_dxf(source_path, target_units="meters")
+            cad_import = getattr(workspace_result, "cad_import", None)
+            if cad_import is None:
+                # Compatibility for legacy workspace payloads and older test
+                # adapters. The production CADWorkspaceResult always carries
+                # the shared CadImport and therefore never reparses the DXF.
+                from duct_design.cad.io import import_dxf
+                cad_import = import_dxf(
+                    source_path, target_units="meters",
+                    source_units_override=getattr(
+                        workspace_result, "resolved_units", None),
+                )
+            if cad_import.path != str(source_path):
+                raise ValueError("The accepted CAD import does not match the selected source path.")
             digest = sha256(source_bytes).hexdigest()
             if sha256(source_path.read_bytes()).hexdigest() != digest:
                 raise ValueError("The CAD source changed while it was being imported.")
@@ -8408,497 +8919,8 @@ class App(QMainWindow):
         )
 
     def open_room_designer_for_current_system(self):
-        """Open the Room Designer with bidirectional project synchronization."""
-        sys_name = self.diff_sys_combo.currentText()
-        if not sys_name or sys_name not in self.cart:
-            QMessageBox.information(
-                self, "No System Selected",
-                "Please select a system from the cart first.")
-            return
-
-        item = self.cart[sys_name]
-        canonical_room = None
-        if self.project_room_service.has_rooms:
-            canonical_rooms = self.project_room_service.list_rooms(sys_name)
-            if not canonical_rooms:
-                QMessageBox.warning(
-                    self, "No canonical room for system",
-                    "This project has a unified room registry, but no canonical room is associated with the selected system.")
-                return
-            labels = [f"{room.name} | {room.room_id}" for room in canonical_rooms]
-            current_id = item.get("canonical_room_id")
-            current = next((i for i, room in enumerate(canonical_rooms)
-                            if room.room_id == current_id), 0)
-            selected, ok = QInputDialog.getItem(
-                self, "Associate Room Designer",
-                "Select the canonical room explicitly; names are not used to infer a link:",
-                labels, current, False)
-            if not ok:
-                return
-            canonical_room = canonical_rooms[labels.index(selected)]
-            if canonical_room.interior_holes_m:
-                QMessageBox.warning(
-                    self, "Unsupported Designer geometry",
-                    "Room Designer cannot preserve interior holes in this workflow. No calculation was started.")
-                return
-
-        from airflow_utils import design_airflow_cfm
-        cfm = design_airflow_cfm(item)
-        if canonical_room is not None:
-            try:
-                self.project_room_service.require_ready_for_calculation(
-                    canonical_room.room_id, expected_system_id=sys_name,
-                    expected_project_key=(
-                        str(Path(self._project_path).resolve())
-                        if self._project_path else None))
-            except (KeyError, TypeError, ValueError) as exc:
-                cfm = 0.0
-                self.status.setText(
-                    f"Room Designer is in layout-only mode until approval is current: {exc}")
-        existing_room = item.get("cad_room_data")
-        if canonical_room is not None and not (
-                existing_room
-                and existing_room.get("canonical_room_id") == canonical_room.room_id
-                and existing_room.get("geometry_revision") == canonical_room.geometry_revision):
-            vertices = canonical_room.exterior_polygon_m
-            walls = []
-            for index, start in enumerate(vertices):
-                end = vertices[(index + 1) % len(vertices)]
-                walls.append({
-                    "length": math.dist(start, end),
-                    "angle": math.degrees(math.atan2(
-                        end[1] - start[1], end[0] - start[0])) % 360.0,
-                })
-            existing_room = {
-                "name": canonical_room.name,
-                "canonical_room_id": canonical_room.room_id,
-                "geometry_revision": canonical_room.geometry_revision,
-                "height": canonical_room.ceiling_height_m or 2.8,
-                "wall_thickness": 0.20,
-                "origin": list(vertices[0]),
-                "walls": walls, "openings": [], "diffusers": [],
-                "returns": [], "layout_stale": False,
-            }
-        selection = item.get("diffuser_selection") or {}
-
-        try:
-            from diffuser_calculator import (
-                ft_to_m,
-                get_catalog,
-                m_to_ft,
-                option_key,
-                rank_options,
-                select_return_diffusers,
-            )
-            from room_designer import RoomDesignerDialog
-        except (ImportError, SyntaxError) as e:
-            QMessageBox.critical(self, "Import Error",
-                                 f"Cannot import room_designer: {e}")
-            return
-
-        # Build a rectangular room from the input dimensions if no design exists.
-        if not existing_room:
-            w_m = round(ft_to_m(self.diff_width.value()), 2)
-            l_m = round(ft_to_m(self.diff_length.value()), 2)
-            h_m = round(ft_to_m(self.diff_height.value()), 2)
-            walls = [
-                {"length": w_m, "angle": 0.0},
-                {"length": l_m, "angle": 90.0},
-                {"length": w_m, "angle": 180.0},
-                {"length": l_m, "angle": 270.0},
-            ]
-            ds = item.get("diffuser_selection") or {}
-            pos = ds.get("positions", [])
-            t50_m = ft_to_m(float(ds.get("t50_ft", 8.0) or 8.0))
-            existing_room = {
-                "name": sys_name,
-                "height": h_m,
-                "wall_thickness": 0.20,
-                "walls": walls,
-                "openings": [],
-                "diffusers": [
-                    {"tag": f"D{i+1}",
-                     "x_m": ft_to_m(px), "y_m": ft_to_m(py),
-                     "throw_t50_m": t50_m}
-                    for i, (px, py) in enumerate(pos)
-                ],
-            }
-
-        app_key = selection.get("app_key", "office_priv")
-        type_label = selection.get("type_label", "Circular")
-        max_nc = selection.get("max_nc") or None
-        max_dp_value = selection.get("max_dp", 0.20)
-        max_dp = float(0.20 if max_dp_value is None else max_dp_value)
-        sensible_load = float(item.get("sensible_btu", 0) or 0)
-        sensible_load_btuh = sensible_load if sensible_load > 0 else None
-
-        selected_option_key = selection.get("selected_option_key")
-        saved_option_index = selection.get("selected_option_index")
-        try:
-            selected_option_index = (
-                int(saved_option_index)
-                if saved_option_index is not None
-                and not isinstance(saved_option_index, bool) else -1
-            )
-        except (TypeError, ValueError, OverflowError):
-            selected_option_index = -1
-
-        def recommended_diffuser_count(room_layout):
-            """Spec for the candidate chosen on the Diffuser page.
-
-            The Room Designer must screen throw, T50/L and 3-way patterns with
-            the same model, quantity and airflow per outlet as the page; using
-            the global best-ranked option here made it report wall-throw
-            warnings for a different diffuser than the one selected.
-            """
-            if cfm <= 0:
-                return None
-            options = rank_options(
-                cfm, application=app_key, catalog=get_catalog(type_label),
-                max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
-                sensible_load_btuh=sensible_load_btuh, top=24)
-            if not options:
-                return None
-            if selected_option_key:
-                selected_candidate = next(
-                    (option for option in options
-                     if option_key(option) == selected_option_key),
-                    None,
-                )
-                if selected_candidate is None:
-                    # A saved key is an identity contract. Never silently
-                    # substitute a newly ranked candidate when it disappears.
-                    return None
-                return selected_candidate
-            if not 0 <= selected_option_index < len(options):
-                return None
-            return options[selected_option_index]
-
-        return_cfm = float(self.diff_return_cfm.value() or 0.0)
-
-        def recommended_returns(room_layout):
-            if return_cfm <= 0:
-                return None
-            return select_return_diffusers(
-                return_cfm, application=app_key, max_nc=max_nc,
-                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
-                floor_area_ft2=room_layout.floor_area_ft2)
-
-        dlg = RoomDesignerDialog(
-            parent=self, room_data=existing_room,
-            system_cfm=cfm, system_name=sys_name,
-            n_target_provider=recommended_diffuser_count,
-            return_spec_provider=recommended_returns)
-
-        if dlg.exec():
-            res = dlg.get_result_data()
-            if res.get("apply_blockers"):
-                QMessageBox.warning(
-                    self, "Room layout is not ready",
-                    "The Room Designer did not pass its save gates:\n"
-                    + "\n".join(str(reason) for reason in res["apply_blockers"])
-                )
-                return
-            geometry_changed = False
-            previous_room_data = item.get("cad_room_data") or {}
-            if canonical_room is not None:
-                from room_geometry import RoomGeometry
-                try:
-                    designer_geometry = RoomGeometry.from_dict(res["room_dict"])
-                    prior_vertices = canonical_room.exterior_polygon_m
-                    same_geometry = (
-                        len(designer_geometry.vertices) == len(prior_vertices)
-                        and all(math.dist(a, b) <= 1e-8
-                                for a, b in zip(
-                                    designer_geometry.vertices, prior_vertices,
-                                    strict=True))
-                        and math.isclose(
-                            designer_geometry.height_m,
-                            canonical_room.ceiling_height_m or designer_geometry.height_m,
-                            rel_tol=0, abs_tol=1e-8))
-                    updated_room = canonical_room
-                    if not same_geometry:
-                        updated_room = self.project_room_service.update_geometry(
-                            sys_name, canonical_room.room_id,
-                            designer_geometry.vertices)
-                        geometry_changed = True
-                        self._invalidate_project_dependency(
-                            "geometry", "Canonical room geometry changed.",
-                            source_value={
-                                "project_room_id": canonical_room.room_id,
-                                "geometry_revision": updated_room.geometry_revision,
-                                "exterior_polygon_m": updated_room.exterior_polygon_m,
-                                "interior_holes_m": updated_room.interior_holes_m,
-                            },
-                        )
-                    reason, ok = QInputDialog.getText(
-                        self, "Confirm Designer association",
-                        "Reason for associating this Designer layout with the selected canonical room:")
-                    if not ok or not reason.strip():
-                        return
-                    designer_id = str(item.get("designer_room_id") or uuid.uuid4().hex)
-                    item["designer_room_id"] = designer_id
-                    self.project_room_service.confirm_source_mapping(
-                        canonical_room.room_id, "designer", designer_id,
-                        source_name=canonical_room.name, source_system_id=sys_name,
-                        actor="Reviewer", reason=reason.strip(),
-                        confidence=1.0, reasons=("explicit_user_selection",))
-                    res["room_dict"]["canonical_room_id"] = canonical_room.room_id
-                    res["room_dict"]["geometry_revision"] = updated_room.geometry_revision
-                    if not same_geometry:
-                        res["layout_stale"] = True
-                        res["layout_validation_errors"] = list(dict.fromkeys(
-                            list(res.get("layout_validation_errors", [])) + [
-                                f"Canonical room geometry changed to revision {updated_room.geometry_revision}; diffuser layout requires review."]))
-                    for diffuser in res["room_dict"].get("diffusers", []):
-                        diffuser["canonical_room_id"] = canonical_room.room_id
-                        if same_geometry:
-                            diffuser["geometry_revision"] = updated_room.geometry_revision
-                        else:
-                            diffuser["stale"] = True
-                            diffuser["stale_reason"] = (
-                                f"Canonical room geometry changed to revision "
-                                f"{updated_room.geometry_revision}.")
-                    for return_placement in res["room_dict"].get("returns", []):
-                        return_placement["canonical_room_id"] = canonical_room.room_id
-                        if same_geometry:
-                            return_placement["geometry_revision"] = updated_room.geometry_revision
-                        else:
-                            return_placement["stale"] = True
-                            return_placement["stale_reason"] = (
-                                f"Canonical room geometry changed to revision "
-                                f"{updated_room.geometry_revision}.")
-                    for indoor_unit in res["room_dict"].get("indoor_units", []):
-                        indoor_unit["canonical_room_id"] = canonical_room.room_id
-                        indoor_unit["geometry_revision"] = updated_room.geometry_revision
-                    item["canonical_room_id"] = canonical_room.room_id
-                except (KeyError, TypeError, ValueError) as exc:
-                    QMessageBox.warning(
-                        self, "Room association not saved", str(exc))
-                    return
-            item["cad_room_data"] = res["room_dict"]
-            item["cad_room_data"]["layout_stale"] = bool(res["layout_stale"])
-            item["cad_room_data"]["layout_validation_errors"] = list(
-                res.get("layout_validation_errors", []))
-            placement_reviewed = (
-                canonical_room is not None
-                and not geometry_changed
-                and not item["cad_room_data"]["layout_stale"]
-                and not item["cad_room_data"]["layout_validation_errors"]
-            )
-            previous_indoor = {
-                row.get("indoor_unit_id"): row
-                for row in previous_room_data.get("indoor_units", [])
-                if isinstance(row, dict)
-            }
-            for collection_name in ("diffusers", "returns", "indoor_units"):
-                for placement in item["cad_room_data"].get(collection_name, []):
-                    if not isinstance(placement, dict):
-                        continue
-                    placement["placement_verified"] = placement_reviewed
-                    if collection_name != "indoor_units":
-                        continue
-                    old = previous_indoor.get(placement.get("indoor_unit_id"))
-                    position_changed = old is None or any(
-                        old.get(axis) != placement.get(axis) for axis in ("x_m", "y_m")
-                    )
-                    placement["placement_verified"] = (
-                        placement_reviewed
-                        and (
-                            old is None
-                            or old.get("placement_verified") is True
-                            or position_changed
-                        )
-                    )
-                    rotation_changed = (
-                        old is not None
-                        and old.get("rotation_deg") != placement.get("rotation_deg")
-                    )
-                    placement["rotation_verified"] = (
-                        placement.get("rotation_verified") is True
-                        or (placement_reviewed and rotation_changed)
-                    )
-            def _placement_records_signature(records):
-                # Verification/staleness flags are derived review metadata, not
-                # physical placement inputs. Compare stable placement payloads only.
-                return [
-                    {
-                        key: value for key, value in record.items()
-                        if key not in {
-                            "placement_verified", "rotation_verified",
-                            "stale", "stale_reason",
-                        }
-                    }
-                    for record in records
-                    if isinstance(record, dict)
-                ]
-
-            indoor_unit_placement_changed = (
-                _placement_records_signature(
-                    previous_room_data.get("indoor_units", []))
-                != _placement_records_signature(
-                    item["cad_room_data"].get("indoor_units", []))
-            )
-            placement_changed = any(
-                previous_room_data.get(key, []) != item["cad_room_data"].get(key, [])
-                for key in ("diffusers", "returns")
-            )
-            if (placement_changed or indoor_unit_placement_changed) and not geometry_changed:
-                placement_value = {
-                    "system_id": str(sys_name),
-                    "canonical_room_id": (
-                        canonical_room.room_id if canonical_room is not None else None),
-                    "diffusers": item["cad_room_data"].get("diffusers", []),
-                    "returns": item["cad_room_data"].get("returns", []),
-                    "indoor_units": item["cad_room_data"].get("indoor_units", []),
-                }
-                if indoor_unit_placement_changed:
-                    reason = "Indoor Unit placement changed."
-                    if canonical_room is not None:
-                        from integration.p4_dependency_coordinator import (
-                            invalidate_for_indoor_unit_placement_change,
-                        )
-                        context = self._equipment_context()
-                        invalidate_for_indoor_unit_placement_change(
-                            context,
-                            self._p4_state,
-                            room_id=canonical_room.room_id,
-                            reason=reason,
-                            source_value=placement_value,
-                        )
-                        self._unified_dependencies = context.unified_dependencies
-                        self.duct_design_page.set_project_network_state(
-                            self._p4_state, self.project_relationships)
-                    else:
-                        # Keep the legacy no-registry path compatible while still
-                        # invalidating the project-level equipment dependants.
-                        self._invalidate_project_dependency(
-                            "equipment", reason, source_value=placement_value)
-                else:
-                    reason = "Diffuser or return placement changed."
-                    self._invalidate_project_dependency(
-                        "diffuser", reason, source_value=placement_value)
-                    if canonical_room is not None:
-                        current = self.project_room_service.dependency_state(
-                            canonical_room.room_id)["diffuser"]
-                        revision = int(current["revision"]) + 1
-                        self.project_room_service.record_dependency(
-                            canonical_room.room_id, "diffuser", revision=revision,
-                            input_value=placement_value, result_value=placement_value)
-                        self.project_room_service.invalidate_dependencies(
-                            canonical_room.room_id, source="diffuser",
-                            source_revision=revision, reason=reason,
-                            source_status=("INVALID" if item["cad_room_data"][
-                                "layout_stale"] else None))
-                    if item["cad_room_data"]["layout_stale"]:
-                        self._unified_dependencies["diffuser"]["status"] = "INVALID"
-                        self._unified_dependencies["diffuser"]["reason"] = (
-                            "Saved placement is stale or failed validation.")
-            self._mark_project_dirty()
-            item["floor_area_ft2"] = res["area_sqft"]
-
-            room_w_ft = res["room_w_ft"]
-            room_l_ft = res["room_l_ft"]
-            self.diff_width.blockSignals(True)
-            self.diff_length.blockSignals(True)
-            self.diff_height.blockSignals(True)
-            self.diff_width.setValue(round(room_w_ft, 1))
-            self.diff_length.setValue(round(room_l_ft, 1))
-            self.diff_height.setValue(round(res["height_ft"], 1))
-            self.diff_width.blockSignals(False)
-            self.diff_length.blockSignals(False)
-            self.diff_height.blockSignals(False)
-
-            self.diff_canvas.cad_room = res["room_dict"]
-
-            diff_list = res.get("diffusers") or res["room_dict"].get("diffusers", [])
-            return_list = res.get("returns") or res["room_dict"].get("returns", [])
-            expected_return = item.get("return_diffuser_selection") or {}
-            from room_designer import return_placement_status
-            return_status = return_placement_status(
-                expected_return.get("quantity"), len(return_list))
-            expected_return.update({
-                "placement_status": return_status["status"],
-                "placed_quantity": return_status["placed_quantity"],
-                "placement_warning": return_status["warning"],
-            })
-            item["return_diffuser_selection"] = expected_return
-            layout_validation_errors = list(
-                res.get("layout_validation_errors", []))
-            if diff_list and not res["layout_stale"]:
-                positions_ft = [(m_to_ft(d["x_m"]), m_to_ft(d["y_m"]))
-                                for d in diff_list]
-                self.diff_canvas.positions = positions_ft
-                ds = item.setdefault("diffuser_selection", {})
-                ds["positions"] = positions_ft
-                ds["positions_m"] = [
-                    (d["x_m"], d["y_m"]) for d in diff_list]
-                ds["qty"] = len(positions_ft)
-                ds["cfm_each"] = cfm / max(1, len(positions_ft))
-                ds["layout_stale"] = False
-            elif layout_validation_errors:
-                positions_ft = []
-                for diffuser in diff_list:
-                    try:
-                        x_m = float(diffuser["x_m"])
-                        y_m = float(diffuser["y_m"])
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                    if math.isfinite(x_m) and math.isfinite(y_m):
-                        positions_ft.append((m_to_ft(x_m), m_to_ft(y_m)))
-                self.diff_canvas.positions = positions_ft
-                ds = item.setdefault("diffuser_selection", {})
-                ds["positions"] = positions_ft
-                ds["positions_m"] = [
-                    (d["x_m"], d["y_m"]) for d in diff_list]
-                ds["qty"] = len(positions_ft)
-                ds["cfm_each"] = cfm / max(1, len(positions_ft))
-                ds["layout_stale"] = True
-                ds["success"] = False
-                ds["status"] = "invalid_saved_layout"
-                ds["errors"] = layout_validation_errors
-            else:
-                self.diff_canvas.positions = []
-                ds = item.setdefault("diffuser_selection", {})
-                ds["positions"] = []
-                ds["positions_m"] = []
-                ds["layout_stale"] = True
-
-            ds["orientations"] = [
-                {
-                    "tag": str(diffuser.get("tag") or f"D{i + 1}"),
-                    "pattern": diffuser.get("pattern", ""),
-                    "model": diffuser.get("model", ""),
-                    "blank_side_deg": diffuser.get("blank_side_deg"),
-                    "wall_ratios": dict(diffuser.get("wall_ratios", {})),
-                    "warnings": list(diffuser.get("warnings", [])),
-                }
-                for i, diffuser in enumerate(diff_list or [])
-            ]
-
-            if layout_validation_errors:
-                self.status.setText(
-                    f"⚠ CAD Room applied to {sys_name}, but its saved diffuser "
-                    f"layout needs review: {'; '.join(layout_validation_errors)}")
-                self.status.setStyleSheet("color: #fbbf24;")
-                self._refresh_shell()
-                return
-            if return_status["status"] == "review":
-                self.diff_return_result_lbl.setText(
-                    self.diff_return_result_lbl.text()
-                    + "<br><b style='color:#FBBF24'>Review:</b> "
-                    + return_status["warning"])
-                self.status.setText(
-                    f"⚠ CAD Room applied to {sys_name}; "
-                    f"{return_status['warning']}")
-                self.status.setStyleSheet("color: #fbbf24;")
-            else:
-                self.status.setText(
-                    f"📐 CAD Room applied to {sys_name}: "
-                    f"{res['area_m2']:.2f} m² ({res['area_sqft']:,.0f} ft²)")
-                self.status.setStyleSheet("color: #34d399;")
-            self._calculate_current_diffuser()
-            self._refresh_shell()
+        """Backward-compatible entry point redirected to the unified Studio."""
+        self.open_cad_room_studio_for_current_system()
 
     def _render_diffusers_summary_table(self):
         """Renders the overview table for all systems."""
@@ -8911,11 +8933,11 @@ class App(QMainWindow):
             "CFM/ea",
             "V (fpm)",
             "\u0394P (in.wg)",
-            "NC",
-            "T50 (ft)",
+            "Acoustic result",
+            "Legacy throw proxy (ft)",
             "ACH",
             "ΔT (°F)",
-            "T50/L Screen (not ADPI)",
+            "Legacy proxy/L screen (not ADPI)",
             "Status",
         ]
         self.diff_summary_table.setColumnCount(len(headers))
@@ -9040,10 +9062,10 @@ class App(QMainWindow):
             "CFM / EA",
             "NECK VEL (FPM)",
             "dP (in.wg)",
-            "NOISE",
-            "THROW T50 (ft)",
+            "ACOUSTIC RESULT",
+            "LEGACY THROW PROXY (ft)",
             "ACH",
-            "T50/L SCREENING (ADPI NOT VERIFIED)",
+            "LEGACY THROW PROXY/L SCREENING (ADPI NOT VERIFIED)",
             "ΔT (°F)",
             "TABLE 4 MAX ΔT (°F)",
             "STATUS / WARNINGS",
@@ -9071,7 +9093,8 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc', 0):.0f}" if is_valid else "---",
+                    (f"NC {ds['nc']:.0f}" if ds.get("nc") is not None
+                     else str(ds.get("nc_label") or "Not published")) if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
                     ("Within screening band" if ds.get("adpi_ok") else
@@ -9203,6 +9226,7 @@ class App(QMainWindow):
                 project_name=Path(self._project_path).stem if self._project_path else None,
                 cad_drawings=sources.cad_drawings,
                 verified_placements=sources.verified_placements,
+                source_diagnostics=sources.unavailable,
             )
             readiness = workflow.readiness
             unavailable = readiness.unavailable_objects

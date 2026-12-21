@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from .cadviewer_adapter import CadViewerAdapter, UNIT_SCALES
 from .project_room_service import RoomCandidate
+from duct_design.cad.models import CadImport
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,8 @@ class CADWorkspaceResult:
     source_drawing: str
     resolved_units: str | None
     acceptance_status: str
+    cad_import: CadImport
+    source_sha256: str = ""
 
 
 class CADWorkspaceDialog(QDialog):
@@ -116,11 +119,18 @@ class CADWorkspaceDialog(QDialog):
         if not candidates:
             QMessageBox.information(self, "No rooms selected", "Select at least one room to accept.")
             return
+        if self.adapter.cad_import is None:
+            QMessageBox.warning(
+                self, "CAD import incomplete",
+                "The engineering CAD representation was not created. No rooms can be synchronized.")
+            return
         self.workspace_result = CADWorkspaceResult(
             accepted_candidates=candidates,
             source_drawing=self.adapter.source_path,
             resolved_units=self.adapter.resolved_units,
             acceptance_status="accepted",
+            cad_import=self.adapter.cad_import,
+            source_sha256=str(self.adapter.source_sha256 or ""),
         )
         self.accept()
 

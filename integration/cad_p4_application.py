@@ -24,7 +24,7 @@ from duct_design.fitting.models import (
     ReferenceVelocity,
 )
 from duct_design.network import DuctNetwork
-from duct_design.orchestrator import FanBoundaryInput, network_from_mapping, to_primitive
+from duct_design.orchestrator import FanBoundaryInput, fan_boundary_from_mapping, network_from_mapping, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
     CadDrawingIdentity,
@@ -142,7 +142,7 @@ def _saved_calculation_inputs(
         if not isinstance(fittings_data, (list, tuple)):
             raise CadP4ApplicationError("Saved P4 fitting inputs must be an array.")
         options = DuctDesignOptions(**dict(options_data))
-        fan_boundary = FanBoundaryInput(**dict(fan_data))
+        fan_boundary = fan_boundary_from_mapping(fan_data)
         fittings = tuple(_fitting_input_from_dict(item) for item in fittings_data)
     except (TypeError, ValueError) as exc:
         raise CadP4ApplicationError(
@@ -315,9 +315,10 @@ def integrate_cad_network_into_p4(
 
     # Work against detached P4 state. The caller publishes it only after P4 succeeds.
     next_state = deepcopy(dict(p4_state))
+    from integration.airflow_allocation import resolve_room_allocation_records
     allocations = tuple(
         AirflowAllocationRecord.from_dict(row)
-        for row in next_state.get("airflow_allocations", ())
+        for row in resolve_room_allocation_records(ctx.cart, next_state, system_id)
         if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
     )
     diffuser_results = {
@@ -508,9 +509,10 @@ def recalculate_p4_network(
         fan_boundary if fan_boundary is not None else saved_fan_boundary
     )
 
+    from integration.airflow_allocation import resolve_room_allocation_records
     allocations = tuple(
         AirflowAllocationRecord.from_dict(row)
-        for row in next_state.get("airflow_allocations", ())
+        for row in resolve_room_allocation_records(ctx.cart, next_state, system_id)
         if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
     )
     diffuser_results = {

@@ -3,6 +3,13 @@ from dataclasses import replace
 
 import pytest
 
+from duct_design.fan.boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+)
 from duct_design import (
     DuctDesignOptions,
     EngineeringOrchestrator,
@@ -19,6 +26,24 @@ from duct_design import (
     analyze_critical_path,
     calculate_duct_network,
 )
+
+
+def _empty_inventory(fan_id, inlet_reference, outlet_reference):
+    return FanBoundaryInventory(
+        fan_id=fan_id,
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference=inlet_reference,
+        outlet_reference=outlet_reference,
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
 
 
 def options():
@@ -44,7 +69,7 @@ def branch_network(*, reverse=False, network_type=NetworkType.SUPPLY):
         DuctNetworkSegment("LOW", "J", "T1N", 40, width_in=12, height_in=12, fitting_k=0.1),
         DuctNetworkSegment("HIGH", "J", "T2N", 10, width_in=8, height_in=8, fitting_k=3.0),
     )
-    terminals = (DuctTerminal("T1", "T1N", 400), DuctTerminal("T2", "T2N", 400))
+    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0))
     if reverse:
         nodes, segments, terminals = tuple(reversed(nodes)), tuple(reversed(segments)), tuple(reversed(terminals))
     return DuctNetwork("PRESSURE", network_type, nodes, segments, terminals, "SRC")
@@ -60,7 +85,7 @@ def test_single_path_sums_straight_fitting_and_total_without_double_counting():
         "ONE", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12, fitting_k=1.0),),
-        (DuctTerminal("TERM", "T", 500),), "SRC",
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=0.0),), "SRC",
     )
     network, sized = calculate(network)
     result = analyze_critical_path(network, sized)
@@ -187,7 +212,7 @@ def test_explicit_return_paths_run_from_grilles_to_fan_and_select_critical_path(
             DuctNetworkSegment("R2", "G2", "J", 20, width_in=8, height_in=8),
             DuctNetworkSegment("R3", "J", "FAN", 15, width_in=8, height_in=8),
         ),
-        (DuctTerminal("RG1", "G1", 400), DuctTerminal("RG2", "G2", 600)),
+        (DuctTerminal("RG1", "G1", 400, pressure_loss_inwg=0.0), DuctTerminal("RG2", "G2", 600, pressure_loss_inwg=0.0)),
         "FAN",
         sink_node_id="FAN",
     )
@@ -248,6 +273,9 @@ def test_orchestrator_integrates_return_critical_path_into_fan_budget():
             outlet_velocity_fpm=0,
             boundaries_defined=True,
             known_components_complete=True,
+            inventory=_empty_inventory(
+                "FAN-1", "fan inlet plane", "fan outlet plane",
+            ),
         ),
     )
 
@@ -357,3 +385,31 @@ def test_public_api_exports_analysis_function():
 
     assert duct_design.analyze_critical_path is analyze_critical_path
     assert "analyze_critical_path" in duct_design.__all__
+
+
+def test_terminal_pressure_accumulation_overflow_fails_closed():
+    network = DuctNetwork(
+        "OVERFLOW", NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
+        (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12),),
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=1e308),), "SRC",
+    )
+    network, sized = calculate(network)
+    segment = sized.segments[0]
+    overflowing_sizing = replace(
+        segment.sizing_result,
+        straight_friction_loss_inwg=1e308,
+        fitting_loss_inwg=0.0,
+        total_modeled_loss_inwg=1e308,
+    )
+    sized = replace(
+        sized,
+        segments=(replace(segment, sizing_result=overflowing_sizing),),
+    )
+
+    result = analyze_critical_path(network, sized)
+
+    assert result.status is PressureAnalysisStatus.INVALID
+    assert not result.pressure_budget_complete
+    assert result.critical_path_pressure_loss_inwg is None
+    assert any(item.code == "path_pressure_overflow" for item in result.diagnostics)

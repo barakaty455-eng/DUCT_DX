@@ -689,6 +689,44 @@ def test_availability_and_geometry_consistency_rules():
     assert partial_net.spatial_availability is NetworkSpatialAvailability.PARTIAL
 
 
+def test_source_adapter_diagnostics_are_part_of_export_readiness(tmp_path):
+    from integration.project_cad_export_service import ProjectCadExportService
+
+    rooms = _builder_room_service()
+    relationships = _builder_registry()
+    request = ProjectCadExportRequest(destination_path=tmp_path / "source-warning.dxf")
+
+    workflow = ProjectCadExportService().prepare(
+        request,
+        project_room_service=rooms,
+        project_relationships=relationships,
+        source_diagnostics=(
+            "Diffuser AT-7 does not match the current canonical room revision.",
+            "CAD source fingerprint does not match the persisted drawing identity.",
+        ),
+    )
+
+    diagnostics = [
+        finding
+        for finding in workflow.readiness.findings
+        if finding.entity_type == "source_evidence"
+    ]
+    assert len(diagnostics) == 2
+    assert all(finding.severity is ExportValidationSeverity.WARNING for finding in diagnostics)
+    assert workflow.readiness.state is ExportReadiness.READY_WITH_WARNINGS
+    assert workflow.readiness.dxf_export_possible is True
+    assert workflow.readiness.full_spatial_coverage is False
+    assert workflow.result.findings == workflow.readiness.findings
+
+    with pytest.raises(ValueError, match="source_diagnostics"):
+        ProjectCadExportService().prepare(
+            request,
+            project_room_service=rooms,
+            project_relationships=relationships,
+            source_diagnostics=(" ",),
+        )
+
+
 def test_export_result_readiness_invariants(tmp_path):
     req = ProjectCadExportRequest(destination_path=tmp_path / "readiness.dxf")
     snap = ProjectCadExportSnapshot(project_key="proj-r")
@@ -1016,6 +1054,54 @@ def test_snapshot_builder_preserves_multiple_canonical_rooms_holes_and_is_determ
     assert office.source_identifiers["handle"] == "ROOM-1"
     assert office.metadata["source_metadata"]["source_note"] == "canonical"
     assert service.to_dict() == before
+
+
+def test_snapshot_builder_promotes_p4_terminal_pressure_loss_evidence():
+    service = _builder_room_service()
+    room_id = service.list_rooms("SYS-1")[0].project_room_id
+    registry = _builder_registry(
+        _builder_relationship(
+            RelationshipType.ROOM_TERMINAL,
+            room_id=room_id,
+            system_id="SYS-1",
+            terminal_id="T-1",
+            air_terminal_id="DIFF-1",
+            air_terminal_kind=AirTerminalKind.DIFFUSER,
+        ),
+        _builder_relationship(
+            RelationshipType.TERMINAL_NETWORK,
+            system_id="SYS-1",
+            terminal_id="T-1",
+            network_id="SUP-1",
+            node_id="SUP-1-N1",
+        ),
+    )
+    network = _builder_network("SUP-1", "SUPPLY", room_id, "T-1")
+    network["terminals"][0].update({
+        "pressure_loss_inwg": 0.05,
+        "pressure_loss_provenance": {
+            "source": "manufacturer_submittal",
+            "reference": "DIFF-1",
+        },
+    })
+    snapshot = build_project_cad_export_snapshot(
+        project_room_service=service,
+        project_relationships=registry,
+        p4_state={
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": network,
+                },
+            },
+        },
+    )
+    terminal = snapshot.terminals[0]
+    assert terminal.pressure_loss_inwg == 0.05
+    assert terminal.pressure_loss_provenance == {
+        "source": "manufacturer_submittal",
+        "reference": "DIFF-1",
+    }
 
 
 def test_snapshot_builder_reports_project_identity_conflicts_without_selecting_one():

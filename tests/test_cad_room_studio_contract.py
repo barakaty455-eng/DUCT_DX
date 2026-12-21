@@ -1,0 +1,272 @@
+"""Canonical identity, site-unit, and save/reopen contracts for CAD Room Studio."""
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from integration.cad_room_studio_dialog import CADRoomStudioDialog
+from integration.project_room_service import ProjectRoomService, RoomCandidate
+from room_designer import (
+    DiffuserPlacement,
+    OutdoorUnitPlacement,
+    Room,
+    Wall,
+)
+from project_persistence import (
+    create_project_document,
+    restore_engineering_data,
+    restore_project_state,
+    restore_room_registry,
+)
+
+
+def _candidate(*, height=3.2):
+    return RoomCandidate(
+        candidate_id="cad-room-handle-100",
+        name="Conference Room",
+        exterior_polygon_m=((0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0)),
+        source="CADViewer",
+        source_drawing="office-plan.dxf",
+        source_identifiers={"handle": "100"},
+        source_layers=("A-WALL",),
+        ceiling_height_m=height,
+    )
+
+
+def test_canonical_room_id_exists_before_designer_room_data_is_built():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    assert accepted.ok
+    assert len(accepted.accepted) == 1
+
+    canonical = accepted.accepted[0]
+    room_data = CADRoomStudioDialog._room_data(canonical)
+
+    assert room_data["canonical_room_id"] == canonical.project_room_id
+    assert room_data["geometry_revision"] == canonical.geometry_revision
+    assert room_data["height"] == pytest.approx(3.2)
+    assert len(room_data["walls"]) == 4
+
+
+def test_missing_ceiling_height_blocks_designer_start_instead_of_using_2_8m():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(height=None),))
+    assert accepted.ok
+    with pytest.raises(ValueError, match="Ceiling height is missing"):
+        CADRoomStudioDialog._room_data(accepted.accepted[0])
+
+
+def test_room_deserialization_rejects_missing_ceiling_height():
+    with pytest.raises(ValueError, match="Room ceiling height is missing"):
+        Room.from_dict({
+            "canonical_room_id": "canonical-room-no-height",
+            "system_id": "G01",
+            "walls": [
+                {"length": 6.0, "angle": 0.0},
+                {"length": 4.0, "angle": 90.0},
+                {"length": 6.0, "angle": 180.0},
+                {"length": 4.0, "angle": 270.0},
+            ],
+        })
+
+
+def test_previous_designer_height_cannot_override_missing_canonical_height():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(height=None),))
+    canonical = accepted.accepted[0]
+    previous = {
+        "canonical_room_id": canonical.project_room_id,
+        "geometry_revision": canonical.geometry_revision,
+        "height": 2.8,
+    }
+    with pytest.raises(ValueError, match="Ceiling height is missing"):
+        CADRoomStudioDialog._room_data(canonical, previous)
+
+
+def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
+    room_id = "canonical-room-001"
+    outdoor = OutdoorUnitPlacement(
+        x_m=42.5,
+        y_m=-18.0,
+        rotation_deg=90.0,
+        system_id="G01",
+        project_room_id=room_id,
+        component_id="outdoor-component-001",
+    )
+    diffuser = DiffuserPlacement(
+        tag="D1",
+        x_m=2.0,
+        y_m=2.0,
+        throw_t50_m=3.1,
+        throw_basis="manufacturer_verified",
+        diffuser_option_key="catalog:option-123",
+        diffuser_operating_point_signature="catalog:option-123|CFM=450",
+        canonical_room_id=room_id,
+        geometry_revision=4,
+    )
+    room = Room(
+        name="Conference Room",
+        canonical_room_id=room_id,
+        system_id="G01",
+        geometry_revision=4,
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0), Wall(4.0, 90.0),
+            Wall(6.0, 180.0), Wall(4.0, 270.0),
+        ],
+        diffusers=[diffuser],
+        outdoor_units=[outdoor],
+        air_distribution_screening={
+            "status": "screened",
+            "coverage_status": "requires_validation",
+            "geometry_revision": 4,
+            "diffuser_option_key": "catalog:option-123",
+            "operating_point_signature": "catalog:option-123|CFM=450",
+        },
+    )
+
+    restored = Room.from_dict(room.to_dict())
+    assert len(restored.outdoor_units) == 1
+    saved = restored.outdoor_units[0]
+    assert saved.component_id == "outdoor-component-001"
+    assert saved.system_id == "G01"
+    assert saved.project_room_id == room_id
+    assert saved.x_m == pytest.approx(42.5)
+    assert saved.y_m == pytest.approx(-18.0)
+    assert saved.x_m > 6.0  # deliberately outside the room footprint
+    assert restored.diffusers[0].diffuser_option_key == "catalog:option-123"
+    assert restored.diffusers[0].diffuser_operating_point_signature == (
+        "catalog:option-123|CFM=450")
+    assert restored.air_distribution_screening["geometry_revision"] == 4
+
+
+def test_outdoor_unit_wrong_system_is_rejected_on_room_restore():
+    room = Room(
+        name="Conference Room",
+        canonical_room_id="canonical-room-002",
+        system_id="G01",
+        geometry_revision=1,
+        height=3.2,
+        walls=[Wall(6.0, 0.0), Wall(4.0, 90.0),
+               Wall(6.0, 180.0), Wall(4.0, 270.0)],
+        outdoor_units=[OutdoorUnitPlacement(
+            x_m=30.0, y_m=30.0, system_id="G02",
+            project_room_id="canonical-room-002",
+            component_id="outdoor-component-wrong-system",
+        )],
+    )
+    with pytest.raises(ValueError, match="system_id does not match"):
+        Room.from_dict(room.to_dict())
+
+
+def test_project_registry_save_restore_keeps_room_identity_and_system_relation():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    room_id = accepted.accepted[0].project_room_id
+
+    persisted = service.to_dict()
+    reopened = ProjectRoomService()
+    reopened.restore_dict(persisted)
+
+    restored = reopened.find_room(room_id)
+    assert restored is not None
+    assert restored.project_room_id == room_id
+    assert restored.system_id == "G01"
+    assert restored.ceiling_height_m == pytest.approx(3.2)
+
+
+def test_project_file_close_reopen_preserves_room_and_outdoor_unit_relations():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    canonical = accepted.accepted[0]
+    outdoor = OutdoorUnitPlacement(
+        x_m=40.0, y_m=25.0, system_id="G01",
+        project_room_id=canonical.project_room_id,
+        component_id="outdoor-site-004",
+    )
+    room = Room(
+        name=canonical.name,
+        canonical_room_id=canonical.project_room_id,
+        system_id="G01",
+        geometry_revision=canonical.geometry_revision,
+        height=canonical.ceiling_height_m,
+        walls=[Wall(6.0, 0.0), Wall(4.0, 90.0),
+               Wall(6.0, 180.0), Wall(4.0, 270.0)],
+        outdoor_units=[outdoor],
+    )
+    cart = {
+        "G01": {
+            "cad_room_data": room.to_dict(),
+            "diffuser_selection": {
+                "selected_option_key": "catalog:option-123",
+                "selected_operating_point_signature": "catalog:option-123|CFM=450",
+            },
+        }
+    }
+    document = create_project_document(
+        cart,
+        settings={},
+        systems=[],
+        project_name="Studio round trip",
+        engineering_data={"unified_room_registry": service.to_dict()},
+    )
+
+    # JSON encode/decode models a real file save, application close, and reopen.
+    reopened_document = json.loads(json.dumps(document))
+    restored_cart, _, _, _ = restore_project_state(reopened_document)
+    restored_engineering = restore_engineering_data(reopened_document)
+    restored_registry = ProjectRoomService()
+    restored_registry.restore_dict(
+        restore_room_registry(reopened_document))
+
+    restored_room = Room.from_dict(restored_cart["G01"]["cad_room_data"])
+    restored_canonical = restored_registry.find_room(
+        canonical.project_room_id)
+    assert restored_canonical is not None
+    assert restored_room.canonical_room_id == canonical.project_room_id
+    assert restored_room.system_id == "G01"
+    assert restored_room.outdoor_units[0].component_id == "outdoor-site-004"
+    assert restored_room.outdoor_units[0].system_id == "G01"
+    assert restored_room.outdoor_units[0].project_room_id == canonical.project_room_id
+    assert restored_room.outdoor_units[0].x_m == pytest.approx(40.0)
+    assert restored_cart["G01"]["diffuser_selection"]["selected_option_key"] == (
+        "catalog:option-123")
+    assert restored_engineering["unified_room_registry"]["rooms"][0][
+        "project_room_id"] == canonical.project_room_id
+
+
+def test_geometry_revision_change_invalidates_saved_diffuser_results():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    canonical = accepted.accepted[0]
+    placement_snapshot = {
+        "project_room_id": canonical.project_room_id,
+        "geometry_revision": canonical.geometry_revision,
+        "selected_option_key": "catalog:option-123",
+        "operating_point_signature": "catalog:option-123|CFM=450",
+    }
+    service.record_dependency(
+        canonical.project_room_id,
+        "diffuser",
+        revision=1,
+        input_value=placement_snapshot,
+        result_value=placement_snapshot,
+        upstream={"geometry": canonical.geometry_revision},
+    )
+
+    updated = service.update_geometry(
+        "G01",
+        canonical.project_room_id,
+        ((0.0, 0.0), (7.0, 0.0), (7.0, 4.0), (0.0, 4.0)),
+        ceiling_height_m=3.2,
+    )
+
+    assert updated.project_room_id == canonical.project_room_id
+    assert updated.geometry_revision == canonical.geometry_revision + 1
+    assert service.dependency_state(canonical.project_room_id)["diffuser"]["status"] != (
+        "CURRENT")

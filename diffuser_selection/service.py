@@ -82,15 +82,111 @@ class DiffuserCatalogRegistry:
         return tuple(sorted(values, key=lambda item: (item.catalog_id, item.version)))
 
 
+def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
+    """Normalize source fields for review without promoting them to candidates.
+
+    Raw NC/throw labels and source coordinates are retained. Unknown units,
+    ambiguous throw labels, and non-numeric NC labels are never guessed.
+    """
+    from catalog.al_andalosia_2026 import load_packaged_catalog
+    from catalog.review_status import OWNER_REVIEWED_FAMILIES
+
+    dataset, _manifest = load_packaged_catalog()
+    records: list[Mapping[str, Any]] = []
+    for point in dataset.get("operating_points", []):
+        airflow = _number(point.get("airflow_value"))
+        airflow_unit = point.get("airflow_unit")
+        airflow_cfm = (
+            airflow if airflow_unit == "CFM"
+            else airflow * 0.588577779 if airflow is not None and airflow_unit == "m3/h"
+            else None
+        )
+        pressure = _number(point.get("pressure_value"))
+        pressure_unit = point.get("pressure_unit")
+        pressure_inwg = (
+            pressure if pressure_unit == "in.wg"
+            else pressure * 0.0040146307866
+            if pressure is not None and pressure_unit == "Pa"
+            else None
+        )
+        sound = point.get("sound_value")
+        nc_numeric = _number(sound) if point.get("sound_metric") == "NC" else None
+        source = point.get("source") or {}
+        records.append({
+            "model_id": point.get("model_id"),
+            "family": point.get("family"),
+            "variant": point.get("variant"),
+            "neck_size": point.get("size_label"),
+            "neck_velocity_fpm": (
+                _number(point.get("neck_velocity_value"))
+                if point.get("neck_velocity_unit") == "FPM"
+                else _number(point.get("neck_velocity_value")) * 196.8503937008
+                if point.get("neck_velocity_unit") == "m/s" and _number(point.get("neck_velocity_value")) is not None
+                else None
+            ),
+            "an_ft2": _number(point.get("an_value")) if point.get("an_unit") == "ft2" else None,
+            "ak_ft2": _number(point.get("ak_value")) if point.get("ak_unit") == "ft2" else None,
+            "velocity_pressure_inwg": (
+                _number(point.get("velocity_pressure_value"))
+                if point.get("velocity_pressure_unit") == "in.wg"
+                else _number(point.get("velocity_pressure_value")) * 0.0040146307866
+                if point.get("velocity_pressure_unit") == "Pa" and _number(point.get("velocity_pressure_value")) is not None
+                else None
+            ),
+            "pressure_basis": point.get("pressure_basis"),
+            "airflow_cfm": airflow_cfm,
+            "airflow_basis": point.get("airflow_basis"),
+            "total_pressure_inwg": pressure_inwg
+                if point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
+                else None,
+            "nc_numeric": nc_numeric,
+            "nc_label": str(sound) if sound is not None else None,
+            "throw_max_ft": None,
+            "throw_label": point.get("throw_label"),
+            "verification_status": point.get("verification_status"),
+            "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
+            "family_engine_approved": point.get("family_engine_approved") is True,
+            "nc_basis_verified": False,
+            "throw_basis_verified": False,
+            "catalog_ak_raw_ft2": _number(point.get("ak_value")),
+            "calculator_ak_ft2": None,
+            "source_pdf": source.get("pdf_filename"),
+            "source_pdf_sha256": source.get("pdf_sha256"),
+            "source_pdf_page": source.get("pdf_page"),
+            "source_printed_page": source.get("printed_page"),
+            "source_table_id": source.get("table_id"),
+            "source_row_id": source.get("row_id"),
+            "automatic_selection_approved": point.get("automatic_selection_approved") is True,
+            "raw_values": dict(point.get("raw_values") or {}),
+            "source_notes": point.get("notes"),
+        })
+    return tuple(records)
+
+
 def default_diffuser_registry() -> DiffuserCatalogRegistry:
-    """Build the shipped registry from the traceable normalized catalog."""
+    """Build the shipped registry; the 2026 source is reviewable but disabled."""
     from diffuser_catalog_records import operating_points
+    from catalog.al_andalosia_2026 import load_packaged_catalog
 
     records = tuple(point.__dict__ for point in operating_points())
-    return DiffuserCatalogRegistry((DiffuserCatalog(
-        catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
-        records=records, source_file="diffuser_catalog_records.py",
-    ),))
+    dataset, manifest = load_packaged_catalog()
+    source_records = _al_andalosia_2026_selection_records()
+    archive = manifest.get("source_archive") or {}
+    return DiffuserCatalogRegistry((
+        DiffuserCatalog(
+            catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
+            records=records, source_file="diffuser_catalog_records.py",
+        ),
+        DiffuserCatalog(
+            catalog_id="al_andalosia_air_outlets_2026",
+            manufacturer="Al-Andalosia",
+            version=str(dataset.get("version") or "2026.12.21"),
+            records=source_records,
+            enabled=False,
+            source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
+            source_sha256=archive.get("sha256"),
+        ),
+    ))
 
 
 def _number(value: Any) -> float | None:
@@ -116,6 +212,10 @@ def _operating_point_quality_issues(
         issues.append(
             f"verification_status={status or 'missing'!r} is not approved for automatic selection"
         )
+    if record.get("automatic_selection_approved") is not True:
+        issues.append("automatic_selection_approved is not explicitly true")
+    if record.get("family_engine_approved") is not True:
+        issues.append("family_engine_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
@@ -182,6 +282,31 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
+            # An interpolated point is only as trustworthy as both endpoints.
+            # Never inherit approval/verification from the lower endpoint alone.
+            point["automatic_selection_approved"] = (
+                low.get("automatic_selection_approved") is True
+                and high.get("automatic_selection_approved") is True
+            )
+            point["family_engine_approved"] = (
+                low.get("family_engine_approved") is True
+                and high.get("family_engine_approved") is True
+            )
+            point["verification_status"] = (
+                "verified"
+                if str(low.get("verification_status") or "").strip().casefold() == "verified"
+                and str(high.get("verification_status") or "").strip().casefold() == "verified"
+                else "unverified"
+            )
+            point["nc_basis_verified"] = (
+                low.get("nc_basis_verified") is True
+                and high.get("nc_basis_verified") is True
+            )
+            point["throw_basis_verified"] = (
+                low.get("throw_basis_verified") is True
+                and high.get("throw_basis_verified") is True
+            )
+            point["interpolation_approval_policy"] = "both_bracketing_operating_points_must_be_approved"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
             # verified endpoint as a conservative screening value.
@@ -314,11 +439,17 @@ class DiffuserSelectionService:
                         outside_curve = True
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
-                    quality_issues = tuple(
+                    # Validate both the resolved operating point and every
+                    # source point used to build it. For interpolation, the
+                    # resolved point carries the AND-combined approval flags;
+                    # checking it prevents a missing/incorrect bracket list from
+                    # accidentally inheriting approval from one endpoint.
+                    quality_records = (record, *source_points)
+                    quality_issues = tuple(dict.fromkeys(
                         issue
-                        for source_point in source_points
-                        for issue in _operating_point_quality_issues(source_point, request)
-                    )
+                        for quality_record in quality_records
+                        for issue in _operating_point_quality_issues(quality_record, request)
+                    ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
