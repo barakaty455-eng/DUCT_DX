@@ -590,7 +590,6 @@ def test_combination_backend_recomputes_coverage_and_requires_override_reason(
     qapp, monkeypatch
 ):
     import main
-    import ui_shell
 
     window = _window_with_room()
     try:
