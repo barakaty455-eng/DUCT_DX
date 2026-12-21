@@ -797,8 +797,10 @@ class CombineUnitsDialog(QDialog):
     def __init__(self, parent, units, req):
         super().__init__(parent)
         self.setWindowTitle("Combine Units")
-        self.setMinimumWidth(720)
-        self.resize(980, 560)
+        self.setMinimumWidth(680)
+        parent_width = parent.width() if parent is not None else 980
+        self.resize(max(680, min(980, parent_width - 48)), 560)
+        self.setSizeGripEnabled(True)
         self.units, self.req = units, req
         catalogs = {str(unit.get("catalog") or "") for unit in units}
         supplies = {str(unit.get("power") or "") for unit in units if unit.get("power")}
