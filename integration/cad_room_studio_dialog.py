@@ -51,6 +51,7 @@ class CADRoomStudioDialog(QDialog):
         self.project_room = None
         self.result_data = None
         self._designer = None
+        self._rejecting = False
 
         root = QVBoxLayout(self)
         self.stage_label = QLabel("1 / 3 — Import CAD and select one room")
@@ -63,7 +64,7 @@ class CADRoomStudioDialog(QDialog):
         self.cad_page.setWindowFlags(Qt.Widget)
         self.pages.addWidget(self.cad_page)
         self.cad_page.accepted.connect(self._on_cad_accepted)
-        self.cad_page.rejected.connect(self.reject)
+        self.cad_page.rejected.connect(self._on_embedded_cad_rejected)
 
         self.room_page = QWidget()
         room_layout = QVBoxLayout(self.room_page)
@@ -214,15 +215,9 @@ class CADRoomStudioDialog(QDialog):
             self.stage_label.setText("2 / 3 — Edit doors, windows, equipment, diffusers and coverage")
             self._designer.accepted.connect(self._on_designer_accepted)
             self._designer.rejected.connect(self.reject)
-            self.buttons.addButton("Save Studio Draft", QDialogButtonBox.AcceptRole).clicked.connect(
-                self._save_designer_draft)
         except (ImportError, RuntimeError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Room Designer unavailable", str(exc))
             self.reject()
-
-    def _save_designer_draft(self):
-        if self._designer is not None:
-            self._designer.accept()
 
     def _on_designer_accepted(self):
         if self._designer is None or self.project_room is None:
@@ -257,7 +252,16 @@ class CADRoomStudioDialog(QDialog):
             "result": self.result_data,
         }
 
+    def _on_embedded_cad_rejected(self):
+        if self._rejecting:
+            return
+        self._rejecting = True
+        super().reject()
+
     def reject(self):
+        if self._rejecting:
+            return
+        self._rejecting = True
         if self.cad_page is not None:
             self.cad_page.reject()
         super().reject()
