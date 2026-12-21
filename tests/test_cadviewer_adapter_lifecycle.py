@@ -25,7 +25,18 @@ def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
     render_callbacks = []
     completed = []
 
-    monkeypatch.setattr(adapter._cad_module, "open_drawing", lambda _path: drawing)
+    import ezdxf
+    import duct_design.cad.io as cad_io
+    parsed_document = SimpleNamespace(header={})
+    monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
+    monkeypatch.setattr(
+        cad_io, "import_dxf",
+        lambda path, *, target_units, document: SimpleNamespace(path=str(path)),
+    )
+    monkeypatch.setattr(
+        adapter._cad_module, "open_drawing",
+        lambda _path, *, document=None: drawing,
+    )
     monkeypatch.setattr(adapter._cad_module, "build_snap_data", lambda _drawing: object())
     monkeypatch.setattr(
         adapter._cad_module, "prepare_render_data",
@@ -55,7 +66,18 @@ def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch
     render_callbacks = []
     completed = []
 
-    monkeypatch.setattr(adapter._cad_module, "open_drawing", lambda _path: drawing)
+    import ezdxf
+    import duct_design.cad.io as cad_io
+    parsed_document = SimpleNamespace(header={})
+    monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
+    monkeypatch.setattr(
+        cad_io, "import_dxf",
+        lambda path, *, target_units, document: SimpleNamespace(path=str(path)),
+    )
+    monkeypatch.setattr(
+        adapter._cad_module, "open_drawing",
+        lambda _path, *, document=None: drawing,
+    )
     monkeypatch.setattr(adapter._cad_module, "build_snap_data", lambda _drawing: object())
     monkeypatch.setattr(
         adapter._cad_module, "prepare_render_data",
