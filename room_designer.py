@@ -453,15 +453,24 @@ class Room:
     @staticmethod
     def from_dict(d):
         d = ensure_indoor_unit_ids(d)
-        if d.get("height") is None:
-            raise ValueError(
-                "Room ceiling height is missing; an explicit verified height is required.")
+        legacy_height_migration = False
+        saved_height = d.get("height")
+        if saved_height is None:
+            # Pre-canonical project files historically used Room's 2.80 m
+            # default. Preserve those files, but never treat that value as
+            # verified engineering input: force review and invalidate layouts.
+            if d.get("canonical_room_id") or d.get("system_id"):
+                raise ValueError(
+                    "Canonical Room ceiling height is missing; an explicit verified "
+                    "height is required.")
+            saved_height = 2.80
+            legacy_height_migration = True
         r = Room(
             name=d.get("name", "Room"),
             canonical_room_id=d.get("canonical_room_id"),
             system_id=d.get("system_id"),
             geometry_revision=d.get("geometry_revision"),
-            height=float(d["height"]),
+            height=float(saved_height),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
             walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
             origin=tuple(float(value) for value in d.get("origin", (0.0, 0.0))),
@@ -472,6 +481,14 @@ class Room:
             air_distribution_screening=dict(
                 d.get("air_distribution_screening", {}) or {}),
         )
+        if legacy_height_migration:
+            r.layout_stale = True
+            r.layout_validation_errors = list(dict.fromkeys(
+                [*r.layout_validation_errors,
+                 "Legacy project migrated with an unverified 2.80 m ceiling-height assumption; "
+                 "confirm the actual height and recalculate all affected results."]
+            ))
+            r.engineering_status = "LEGACY_MIGRATED_UNVERIFIED"
         if r.canonical_room_id:
             for kind in ("diffusers", "returns"):
                 for item in d.get(kind, []):
