@@ -20,11 +20,16 @@ def _aci_rgb(aci):
 class DxfReader:
     extensions = (".dxf",)
 
-    def read(self, filepath):
-        try:
-            doc = ezdxf.readfile(filepath)
-        except (ezdxf.DXFStructureError, IOError):
-            doc, _ = recover_readfile(filepath)
+    def read(self, filepath, *, document=None):
+        # A caller may supply the already parsed ezdxf document so the CAD
+        # viewer and engineering importer share one source parse.
+        if document is None:
+            try:
+                doc = ezdxf.readfile(filepath)
+            except (ezdxf.DXFStructureError, IOError):
+                doc, _ = recover_readfile(filepath)
+        else:
+            doc = document
 
         out = Drawing(path=filepath)
         insunits = doc.header.get("$INSUNITS", 0)
