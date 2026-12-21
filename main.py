@@ -5152,7 +5152,8 @@ class App(QMainWindow):
             "equipment_served_systems", "available_unit_cfm_status", "airflow_source",
             "airflow_provenance", "airflow_esp_inwg", "requested_esp_inwg",
             "fan_speed_resolved", "selected_units", "esp", "outdoor", "fan",
-            "status", "combined_sens", "combined_cfm", "units", "floor_area_ft2",
+            "status", "manual_override_reason", "combined_sens", "combined_cfm",
+            "units", "floor_area_ft2",
         }
         preserved = {key: value for key, value in previous.items()
                      if key not in equipment_fields}
@@ -5497,6 +5498,35 @@ class App(QMainWindow):
                 "specification for every unit."
             )
             return
+        combined_airflow = combine_selected_unit_airflow(units)
+        required = {
+            "cap": ui_shell._num(self.btu.text()) * (1 + self.capm.value() / 100),
+            "sens": ui_shell._num(self.sens.text()) * (1 + self.safm.value() / 100),
+            "heat": ui_shell._num(self.heat.text()),
+            "flow": ui_shell._num(self.cfm.text()) * (1 + self.afm.value() / 100),
+        }
+        totals = {
+            "cap": sum(u["qty"] * u["cap"] for u in units),
+            "sens": sum(u["qty"] * u["sens"] for u in units),
+            "heat": sum(u["qty"] * u["heat"] for u in units),
+            "flow": combined_airflow["available_unit_cfm"],
+        }
+        # Never trust the dialog's boolean alone: recompute the engineering
+        # gates in the action handler from the current requirements and units.
+        covers = bool(
+            totals["cap"] >= required["cap"]
+            and (required["sens"] <= 0 or totals["sens"] >= required["sens"])
+            and (required["heat"] <= 0 or totals["heat"] >= required["heat"])
+            and (
+                required["flow"] <= 0
+                or (totals["flow"] is not None and totals["flow"] >= required["flow"])
+            )
+        )
+        tot = {
+            "cap": totals["cap"], "sens": totals["sens"],
+            "heat": totals["heat"], "flow": totals["flow"],
+            "n": sum(int(u.get("qty", 0)) for u in units),
+        }
         override_reason = ""
         if not covers:
             override_reason, override_ok = QInputDialog.getText(
@@ -5551,7 +5581,6 @@ class App(QMainWindow):
 
         replaced = name in self.cart
         model_label = label("model")
-        combined_airflow = combine_selected_unit_airflow(units)
         self._replace_cart_record(name, {
             "system": name,
             "model": model_label,
