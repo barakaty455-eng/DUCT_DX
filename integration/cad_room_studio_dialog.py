@@ -221,7 +221,7 @@ class CADRoomStudioDialog(QDialog):
             self._designer.setWindowFlags(Qt.Widget)
             self.pages.addWidget(self._designer)
             self.pages.setCurrentWidget(self._designer)
-            self.stage_label.setText("2 / 3 — Edit doors, windows, equipment, diffusers and coverage")
+            self.stage_label.setText("2 / 3 — Edit doors, windows, equipment, diffusers and throw screening")
             self._designer.accepted.connect(self._on_designer_accepted)
             self._designer.rejected.connect(self.reject)
         except (ImportError, RuntimeError, TypeError, ValueError) as exc:
