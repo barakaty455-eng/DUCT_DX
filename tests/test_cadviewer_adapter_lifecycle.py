@@ -25,10 +25,9 @@ def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
     render_callbacks = []
     completed = []
 
-    import ezdxf
     import duct_design.cad.io as cad_io
     parsed_document = SimpleNamespace(header={})
-    monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
+    monkeypatch.setattr(adapter, "_read_dxf_document", lambda _path: parsed_document)
     monkeypatch.setattr(
         cad_io, "import_dxf",
         lambda path, *, target_units, document, source_units_override=None: SimpleNamespace(path=str(path)),
@@ -113,10 +112,12 @@ def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
     viewer_documents = []
     engineering_documents = []
 
-    import ezdxf
     import duct_design.cad.io as cad_io
 
-    monkeypatch.setattr(ezdxf, "readfile", lambda path: parsed.append(path) or document)
+    monkeypatch.setattr(
+        adapter, "_read_dxf_document",
+        lambda path: parsed.append(path) or document,
+    )
     monkeypatch.setattr(
         adapter._cad_module, "open_drawing",
         lambda path, *, document=None: viewer_documents.append(document) or drawing,
