@@ -67,6 +67,7 @@ class CadViewerAdapter:
         self.source_units: str | None = None
         self.resolved_units: str | None = None
         self.source_path = ""
+        self.cad_import = None
 
     @staticmethod
     def inspect_units(path: str | Path) -> str | None:
@@ -81,7 +82,13 @@ class CadViewerAdapter:
         if self._closed:
             raise ValueError("CADViewer adapter is closed")
         path = str(path)
-        drawing = self._cad_module.open_drawing(path)
+        if Path(path).suffix.lower() != ".dxf":
+            raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
+        import ezdxf
+        from duct_design.cad.io import import_dxf as import_engineering_dxf
+        document = ezdxf.readfile(path)
+        drawing = self._cad_module.open_drawing(path, document=document)
+        cad_import = import_engineering_dxf(path, target_units="meters", document=document)
         source_units = self._units_from_scale(drawing.unit_scale)
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
@@ -93,6 +100,7 @@ class CadViewerAdapter:
         if self.viewer.drawing is None:
             raise ValueError("CADViewer did not produce a drawing")
         self._apply_units(path, source_units, resolved)
+        self.cad_import = cad_import
         return resolved
 
     @staticmethod
@@ -137,7 +145,13 @@ class CadViewerAdapter:
         generation = self._import_generation
 
         def load():
-            drawing = self._cad_module.open_drawing(path)
+            if Path(path).suffix.lower() != ".dxf":
+                raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
+            import ezdxf
+            from duct_design.cad.io import import_dxf as import_engineering_dxf
+            document = ezdxf.readfile(path)
+            drawing = self._cad_module.open_drawing(path, document=document)
+            cad_import = import_engineering_dxf(path, target_units="meters", document=document)
             source_units = self._units_from_scale(drawing.unit_scale)
             resolved = source_units or explicit_units
             if resolved not in UNIT_SCALES:
@@ -153,7 +167,7 @@ class CadViewerAdapter:
             # preparing here also keeps this CPU-heavy work off the GUI thread.
             snap_data = self._cad_module.build_snap_data(drawing)
             prepared = self._cad_module.prepare_render_data(drawing, snap_data)
-            return drawing, source_units, resolved, prepared
+            return drawing, source_units, resolved, prepared, cad_import
 
         def apply(result):
             # Closing/cancelling the adapter invalidates queued worker results.
@@ -161,7 +175,8 @@ class CadViewerAdapter:
             # but its result must never replace the current document afterwards.
             if self._closed or generation != self._import_generation:
                 return
-            drawing, source_units, resolved, prepared = result
+            drawing, source_units, resolved, prepared, cad_import = result
+            self.cad_import = cad_import
             # Resolve units before room measurement begins.  The viewer's
             # completion callback is the point at which the scene and room
             # table are both ready; callers must not tear down the widget
@@ -224,6 +239,7 @@ class CadViewerAdapter:
     def close(self):
         self._closed = True
         self._import_generation += 1
+        self.cad_import = None
         worker = getattr(self.viewer, "_worker", None)
         if worker is not None and worker.isRunning():
             worker.requestInterruption()
