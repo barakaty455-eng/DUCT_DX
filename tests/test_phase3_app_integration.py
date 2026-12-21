@@ -15,7 +15,8 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtCore import QItemSelectionModel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -388,3 +389,108 @@ def test_switching_room_invalidates_previous_phase3_candidates(qapp):
         assert not window.p3_confirm_btn.isEnabled()
     finally:
         window.close()
+
+
+
+def _populate_legacy_result_rows(window, statuses=("SUITABLE", "SUITABLE")):
+    window.table.clear()
+    window.table.setColumnCount(17)
+    window.table.setRowCount(len(statuses))
+    for row, status in enumerate(statuses):
+        window.table.setItem(row, 0, QTableWidgetItem(status))
+        window.table.setItem(row, 1, QTableWidgetItem("QDMT"))
+        window.table.setItem(row, 2, QTableWidgetItem(f"MODEL-{row + 1}"))
+    window._results_signature = __import__("ui_shell").input_signature(window)
+
+
+def test_legacy_unit_table_supports_multiple_row_selection_and_routes_to_combine(qapp):
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window)
+        assert window.table.selectionMode() == window.table.ExtendedSelection
+
+        window.table.selectRow(0)
+        window.table.selectionModel().select(
+            window.table.model().index(1, 0),
+            QItemSelectionModel.Select | QItemSelectionModel.Rows,
+        )
+        window._on_row_selected()
+
+        assert len(window.table.selectionModel().selectedRows()) == 2
+        assert window.selected_row == -1
+        assert not window.add_to_cart_btn.isEnabled()
+        assert window.combine_btn.isEnabled()
+        assert "2 rows selected" in window.selected_label.text()
+    finally:
+        window.close()
+
+
+def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale(qapp):
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window, statuses=("SUITABLE",))
+        window.table.selectRow(0)
+        window._on_row_selected()
+        assert window.add_to_cart_btn.isEnabled()
+
+        before = dict(window.cart)
+        window.esp.setText("0.20")
+
+        assert window.stale_banner.isVisible()
+        assert not window.add_to_cart_btn.isEnabled()
+        assert not window.combine_btn.isEnabled()
+        assert not window.add_best_btn.isEnabled()
+        assert not window.export.isEnabled()
+
+        window._add_to_selection()
+        assert window.cart == before
+    finally:
+        window.close()
+
+
+def test_legacy_unit_selection_does_not_enable_add_for_not_suitable_rows(qapp):
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window, statuses=("NOT SUITABLE",))
+        window.table.selectRow(0)
+        window._on_row_selected()
+
+        assert not window.add_to_cart_btn.isEnabled()
+        assert not window.combine_btn.isEnabled()
+        assert "cannot add as suitable" in window.selected_label.text()
+    finally:
+        window.close()
+
+
+def test_combine_units_dialog_checks_quantities_and_rejects_mixed_catalogs(qapp):
+    import ui_shell
+
+    unit = {
+        "model": "MODEL-A", "catalog": "QDMT", "status": "SUITABLE",
+        "cap": 12_000.0, "sens": 9_000.0, "flow": 400.0, "eer": 3.0,
+        "power": "220V/1Ph", "airflow_cfm": 400.0,
+        "airflow_esp_inwg": 0.15, "fan_speed_resolved": "High",
+        "catalog_prefix": "qdmt",
+    }
+    dialog = ui_shell.CombineUnitsDialog(
+        None, [unit], {"total": 20_000.0, "sens": 15_000.0, "cfm": 700.0}
+    )
+    try:
+        assert dialog.selection_valid
+        assert dialog.spins[0].value() == 2
+        assert dialog.totals()["cap"] == pytest.approx(24_000.0)
+        assert dialog.totals()["flow"] == pytest.approx(800.0)
+        assert dialog.all_ok
+    finally:
+        dialog.close()
+
+    mixed = dict(unit, model="MODEL-B", catalog="Miraco")
+    invalid = ui_shell.CombineUnitsDialog(
+        None, [unit, mixed], {"total": 20_000.0, "sens": 15_000.0, "cfm": 700.0}
+    )
+    try:
+        assert not invalid.selection_valid
+        assert not invalid.ok.isEnabled()
+        assert "one catalog family" in invalid.validation_message
+    finally:
+        invalid.close()
