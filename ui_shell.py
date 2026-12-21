@@ -797,17 +797,47 @@ class CombineUnitsDialog(QDialog):
     def __init__(self, parent, units, req):
         super().__init__(parent)
         self.setWindowTitle("Combine Units")
-        self.setMinimumWidth(820)
+        self.setMinimumWidth(680)
+        parent_width = parent.width() if parent is not None else 980
+        self.resize(max(680, min(980, parent_width - 48)), 560)
+        self.setSizeGripEnabled(True)
         self.units, self.req = units, req
+        catalogs = {str(unit.get("catalog") or "") for unit in units}
+        power_values = [
+            str(unit.get("power") or "").strip() for unit in units
+        ]
+        unknown_power = {"", "—", "-", "unknown", "n/a", "not published"}
+        supplies = {value for value in power_values if value.lower() not in unknown_power}
+        all_power_known = all(value.lower() not in unknown_power for value in power_values)
+        unsuitable = [
+            str(unit.get("model") or "Unknown")
+            for unit in units
+            if unit.get("status") not in {"⭐ BEST MATCH", "SUITABLE"}
+        ]
+        self.selection_valid = (
+            bool(units) and len(catalogs) == 1 and len(supplies) == 1
+            and all_power_known and not unsuitable
+        )
+        self.validation_message = (
+            "Remove NOT SUITABLE rows before combining: " + ", ".join(unsuitable)
+            if unsuitable else
+            "Select candidates from one catalog family with a known, consistent "
+            "power-supply specification."
+            if len(catalogs) != 1 or len(supplies) != 1 or not all_power_known else ""
+        )
         v = QVBoxLayout(self)
         v.addWidget(_label("COMBINE UNITS", "section"))
         v.addWidget(_label(
-            "Units run in parallel on the same system: capacities and airflows are added. "
-            "Set the quantity of each unit — use 2 or more of the same model if needed.",
+            "Units are treated as parallel equipment serving the same system. "
+            "Capacity, sensible capacity and airflow are summed by quantity. "
+            "This is a preliminary combination check, not engineering approval.",
             "hint", wrap=True))
+        if self.validation_message:
+            warning = _label(self.validation_message, "warn", wrap=True)
+            v.addWidget(warning)
 
         heads = ["Model", "Catalog", "Qty", "Cooling (Btu/hr)", "Sensible (Btu/hr)",
-                 "Airflow (CFM)", "EER", "Status"]
+                 "Heating (Btu/hr)", "Airflow (CFM)", "EER", "Status"]
         self.tbl = _configure_table(QTableWidget(len(units), len(heads)), stretch_last=True)
         self.tbl.setHorizontalHeaderLabels(heads)
         self.tbl.setSelectionMode(QTableWidget.NoSelection)
@@ -816,6 +846,7 @@ class CombineUnitsDialog(QDialog):
         for r, u in enumerate(units):
             vals = [u["model"], u["catalog"], None, f"{u['cap']:,.0f}",
                     f"{u['sens']:,.0f}" if u["sens"] else "—",
+                    f"{u['heat']:,.0f}" if u["heat"] else "—",
                     f"{u['flow']:,.0f}" if u["flow"] else "—",
                     f"{u['eer']:.2f}" if u["eer"] else "—", u["status"]]
             for c, val in enumerate(vals):
@@ -823,6 +854,7 @@ class CombineUnitsDialog(QDialog):
                     sp = QSpinBox()
                     sp.setRange(0, 20)
                     sp.setValue(default_qty)
+                    sp.setToolTip("Number of identical units included in this combination.")
                     sp.valueChanged.connect(self._update)
                     self.tbl.setCellWidget(r, c, sp)
                     self.spins.append(sp)
@@ -857,11 +889,18 @@ class CombineUnitsDialog(QDialog):
         return out
 
     def totals(self):
+        from airflow_utils import combine_selected_unit_airflow
+
         us = self.result_units()
+        airflow = combine_selected_unit_airflow(us)
         return {
             "cap": sum(u["qty"] * u["cap"] for u in us),
             "sens": sum(u["qty"] * u["sens"] for u in us),
-            "flow": sum(u["qty"] * u["flow"] for u in us),
+            "heat": sum(u["qty"] * u["heat"] for u in us),
+            # Airflow is only additive when every selected catalog point has
+            # matching fan speed, catalog family and ESP.
+            "flow": airflow["available_unit_cfm"],
+            "airflow_status": airflow["status"],
             "n": sum(u["qty"] for u in us),
         }
 
@@ -875,20 +914,48 @@ class CombineUnitsDialog(QDialog):
 
     def _update(self):
         t = self.totals()
+        airflow_line = (
+            self._check("Airflow", self.req["cfm"], t["flow"])
+            if t["flow"] is not None else
+            "<span style='color:#F59E0B;font-weight:700'>⚠</span> Airflow: "
+            "operating points are missing or incompatible; combined airflow is unverified."
+        )
         lines = [self._check("Cooling capacity", self.req["total"], t["cap"]),
                  self._check("Sensible capacity", self.req["sens"], t["sens"]),
-                 self._check("Airflow", self.req["cfm"], t["flow"])]
-        self.all_ok = (t["cap"] >= self.req["total"]
-                       and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
-                       and (self.req["cfm"] <= 0 or t["flow"] >= self.req["cfm"]))
-        head = (f"<b>{t['n']} unit(s) combined</b> — "
+                 self._check("Heating capacity", self.req.get("heat", 0), t["heat"]),
+                 airflow_line]
+        self.all_ok = (
+            self.selection_valid and t["n"] > 0
+            and t["cap"] >= self.req["total"]
+            and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
+            and (self.req.get("heat", 0) <= 0 or t["heat"] >= self.req["heat"])
+            and (
+                self.req["cfm"] <= 0
+                or (t["flow"] is not None and t["flow"] >= self.req["cfm"])
+            )
+        )
+        if not self.selection_valid:
+            head = (
+                "<span style='color:#F87171;font-weight:700'>Combination blocked</span>"
+                f" — {escape(self.validation_message)}"
+            )
+        else:
+            head = (
+                f"<b>{t['n']} unit(s) combined</b> — "
                 + (f"<span style='color:{C_OK};font-weight:700'>covers the load</span>"
                    if self.all_ok and t["n"] else
-                   f"<span style='color:{C_WARN};font-weight:700'>does not cover the load yet</span>"))
+                   (
+                       f"<span style='color:{C_WARN};font-weight:700'>"
+                       "does not cover the load yet</span>"
+                   ))
+            )
         self.result_lbl.setText(head + "<br>" + "<br>".join(l for l in lines if l))
-        self.ok.setEnabled(t["n"] > 0)
+        self.ok.setEnabled(self.selection_valid and t["n"] > 0)
 
     def _accept(self):
+        if not self.selection_valid:
+            QMessageBox.warning(self, "Combination blocked", self.validation_message)
+            return
         if not self.all_ok:
             r = QMessageBox.question(
                 self, "Combination does not cover the load",
@@ -1200,25 +1267,72 @@ def input_signature(app):
     results on screen still match the inputs."""
     return (
         tuple(w.text().strip() for w in (
-            app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
-            app.ceiling_void, app.ceiling_clear, app.drain_run)),
+            app.btu, app.sens, app.cfm, app.heat, app.esp, app.esp_source,
+            app.max_sound, app.ceiling_void, app.ceiling_clear, app.drain_run)),
         tuple(w.currentText() for w in (
             app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed)),
         tuple(w.value() for w in (app.capm, app.afm, app.safm)),
         app.ceiling_enforce.isChecked(),
+        getattr(app, "_esp_value_origin", None),
+        getattr(app, "_esp_is_estimate", False),
     )
 
 
 def refresh_stale_banner(app):
-    """Show the 'Inputs changed' banner while the visible results were
-    computed from different inputs than the ones now in the form."""
-    banner = getattr(app, "stale_banner", None)
-    if banner is None:
-        return
+    """Keep every legacy-result action synchronized with the result signature."""
+    table = getattr(app, "table", None)
+    has_results = bool(table is not None and table.rowCount())
     sig = getattr(app, "_results_signature", None)
-    stale = (sig is not None and app.table.rowCount() > 0
-             and input_signature(app) != sig)
-    banner.setVisible(stale)
+    current = bool(has_results and sig is not None and input_signature(app) == sig)
+    stale = bool(has_results and not current)
+    banner = getattr(app, "stale_banner", None)
+    if banner is not None:
+        banner.setVisible(stale)
+
+    selected = table.selectionModel().selectedRows() if table is not None else []
+    selected_suitable = bool(selected) and all(
+        (table.item(index.row(), 0) is not None
+         and table.item(index.row(), 0).text() in {"⭐ BEST MATCH", "SUITABLE"})
+        for index in selected
+    )
+    single_suitable = len(selected) == 1 and selected_suitable
+    any_suitable = bool(table is not None and any(
+        table.item(row, 0) is not None
+        and table.item(row, 0).text() in {"⭐ BEST MATCH", "SUITABLE"}
+        for row in range(table.rowCount())
+    ))
+    for name, enabled in (
+        ("add_to_cart_btn", current and single_suitable),
+        ("combine_btn", current and selected_suitable),
+        ("add_best_btn", current and any_suitable),
+        ("export", current),
+    ):
+        widget = getattr(app, name, None)
+        if widget is not None:
+            widget.setEnabled(bool(enabled))
+    best_card = getattr(app, "best_card", None)
+    if best_card is not None:
+        best_card.setEnabled(current and any_suitable)
+    return current
+
+
+def connect_result_input_watchers(app):
+    """Refresh stale-result gating immediately when any search input changes."""
+    widgets = (
+        app.btu, app.sens, app.cfm, app.heat, app.esp, app.esp_source,
+        app.max_sound,
+        app.ceiling_void, app.ceiling_clear, app.drain_run,
+        app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed,
+        app.capm, app.afm, app.safm, app.ceiling_enforce,
+    )
+    for widget in widgets:
+        signal = (
+            widget.valueChanged if hasattr(widget, "valueChanged") else
+            widget.toggled if hasattr(widget, "toggled") else
+            widget.currentTextChanged if hasattr(widget, "currentTextChanged") else
+            widget.textChanged
+        )
+        signal.connect(lambda *_args, app=app: refresh_stale_banner(app))
 
 
 def _search_now(app):
@@ -1835,6 +1949,7 @@ def _build_equipment_page(app):
     _sb.addWidget(_btn("Search again (F5)", None, lambda: _search_now(app)))
     app.stale_banner.setVisible(False)
     sv.addWidget(app.stale_banner)
+    connect_result_input_watchers(app)
 
     app.best_card = BestMatchCard(app._add_best_match)
     sv.addWidget(app.best_card)
@@ -1846,6 +1961,7 @@ def _build_equipment_page(app):
 
     sv.addWidget(_label("OTHER SUITABLE UNITS", "section"))
     app.table = _configure_table(QTableWidget())
+    app.table.setSelectionMode(QTableWidget.ExtendedSelection)
     app.table.setWordWrap(False)
     app.table.itemSelectionChanged.connect(app._on_row_selected)
     app.table.itemDoubleClicked.connect(lambda *_: _show_details(app))
@@ -1858,31 +1974,47 @@ def _build_equipment_page(app):
     _hh.sectionClicked.connect(app._on_result_header_clicked)
     sv.addWidget(app.table, 1)
 
-    app.selected_label = QLabel("Click a row to select a model — Ctrl+click several rows to combine units — double-click for details")
+    app.selected_label = QLabel(
+        "Select one suitable row to add it, or Ctrl/⌘+click multiple suitable "
+        "rows and choose Combine Units. Double-click for details."
+    )
     app.selected_label.setStyleSheet(f"color:{C_MUTED};font-style:italic;background:transparent;")
     app.selected_label.setWordWrap(True)
     sv.addWidget(app.selected_label)
 
-    bar = QHBoxLayout()
-    app.add_to_cart_btn = _btn("＋ Add Selected Row", "success", app._add_to_selection,
-                               "Add the highlighted row to the Selection Cart.")
+    bar = QGridLayout()
+    bar.setHorizontalSpacing(8)
+    bar.setVerticalSpacing(6)
+    app.add_to_cart_btn = _btn(
+        "＋ Add Selected Row", "success", app._add_to_selection,
+        "Add exactly one highlighted suitable row to the temporary Selection Cart."
+    )
     app.add_to_cart_btn.setEnabled(False)
-    app.add_best_btn = _btn("⭐ Add Best Match", "warning", app._add_best_match,
-                            "Pick the best suitable row automatically and add it.")
+    app.add_best_btn = _btn(
+        "⭐ Add Best Match", "warning", app._add_best_match,
+        "Pick the best current suitable row automatically and add it."
+    )
     app.add_best_btn.setEnabled(False)
-    app.combine_btn = _btn("⊕ Combine Units…", "secondary", app._combine_units,
-                           "Ctrl+click several rows (or one row for 2× the same model), then combine them to cover the load together.")
-    app.export = _btn("💾 Export Results", "secondary", app.export_report,
-                      "Export the current results table (format chosen on the Reports page).")
+    app.combine_btn = _btn(
+        "⊕ Combine Units…", "secondary", app._combine_units,
+        "Select one or more suitable rows. Set quantities and review combined "
+        "cooling, sensible, heating, airflow, fan speed and ESP compatibility."
+    )
+    app.combine_btn.setEnabled(False)
+    app.export = _btn(
+        "💾 Export Results", "secondary", app.export_report,
+        "Export only the current results snapshot."
+    )
     app.export.setEnabled(False)
-    bar.addWidget(app.add_to_cart_btn)
-    bar.addWidget(app.add_best_btn)
-    bar.addWidget(app.combine_btn)
-    bar.addStretch()
-    bar.addWidget(app.export)
+    bar.addWidget(app.add_to_cart_btn, 0, 0)
+    bar.addWidget(app.add_best_btn, 0, 1)
+    bar.addWidget(app.combine_btn, 1, 0)
+    bar.addWidget(app.export, 1, 1)
+    bar.setColumnStretch(0, 1)
+    bar.setColumnStretch(1, 1)
     rv.addLayout(bar)
 
-    right_tabs.addTab(search_tab, "Catalog Search (Legacy)")
+    right_tabs.addTab(search_tab, "Catalog Search (Legacy / Unconfirmed)")
     right_tabs.setTabToolTip(
         0,
         "Legacy catalogue lookup and cart workflow. Its results are not "
