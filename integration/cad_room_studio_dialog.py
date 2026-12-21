@@ -12,7 +12,7 @@ from typing import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QLabel, QMessageBox,
+    QDialog, QDialogButtonBox, QLabel, QMessageBox,
     QInputDialog, QStackedWidget, QVBoxLayout, QWidget,
 )
 
