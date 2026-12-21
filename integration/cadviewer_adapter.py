@@ -70,6 +70,24 @@ class CadViewerAdapter:
         self.cad_import = None
 
     @staticmethod
+    def _read_dxf_document(path: str | Path):
+        """Read one bounded DXF document, with the same recovery path as CADViewer."""
+        source = Path(path)
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        max_bytes = 100_000_000
+        if source.stat().st_size > max_bytes:
+            raise ValueError(
+                f"DXF exceeds the configured safety limit of {max_bytes} bytes.")
+        import ezdxf
+        try:
+            return ezdxf.readfile(str(source))
+        except (ezdxf.DXFStructureError, OSError):
+            from ezdxf.recover import readfile as recover_readfile
+            document, _auditor = recover_readfile(str(source))
+            return document
+
+    @staticmethod
     def inspect_units(path: str | Path) -> str | None:
         try:
             import ezdxf
@@ -84,9 +102,8 @@ class CadViewerAdapter:
         path = str(path)
         if Path(path).suffix.lower() != ".dxf":
             raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
-        import ezdxf
         from duct_design.cad.io import import_dxf as import_engineering_dxf
-        document = ezdxf.readfile(path)
+        document = self._read_dxf_document(path)
         drawing = self._cad_module.open_drawing(path, document=document)
         source_units = self._units_from_scale(drawing.unit_scale)
         resolved = source_units or explicit_units
@@ -150,9 +167,8 @@ class CadViewerAdapter:
         def load():
             if Path(path).suffix.lower() != ".dxf":
                 raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
-            import ezdxf
             from duct_design.cad.io import import_dxf as import_engineering_dxf
-            document = ezdxf.readfile(path)
+            document = self._read_dxf_document(path)
             drawing = self._cad_module.open_drawing(path, document=document)
             source_units = self._units_from_scale(drawing.unit_scale)
             resolved = source_units or explicit_units
