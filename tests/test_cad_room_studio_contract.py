@@ -1,6 +1,7 @@
 """Canonical identity, site-unit, and save/reopen contracts for CAD Room Studio."""
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -15,6 +16,12 @@ from room_designer import (
     OutdoorUnitPlacement,
     Room,
     Wall,
+)
+from project_persistence import (
+    create_project_document,
+    restore_engineering_data,
+    restore_project_state,
+    restore_room_registry,
 )
 
 
@@ -157,3 +164,63 @@ def test_project_registry_save_restore_keeps_room_identity_and_system_relation()
     assert restored.project_room_id == room_id
     assert restored.system_id == "G01"
     assert restored.ceiling_height_m == pytest.approx(3.2)
+
+
+def test_project_file_close_reopen_preserves_room_and_outdoor_unit_relations():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(),))
+    canonical = accepted.accepted[0]
+    outdoor = OutdoorUnitPlacement(
+        x_m=40.0, y_m=25.0, system_id="G01",
+        project_room_id=canonical.project_room_id,
+        component_id="outdoor-site-004",
+    )
+    room = Room(
+        name=canonical.name,
+        canonical_room_id=canonical.project_room_id,
+        system_id="G01",
+        geometry_revision=canonical.geometry_revision,
+        height=canonical.ceiling_height_m,
+        walls=[Wall(6.0, 0.0), Wall(4.0, 90.0),
+               Wall(6.0, 180.0), Wall(4.0, 270.0)],
+        outdoor_units=[outdoor],
+    )
+    cart = {
+        "G01": {
+            "cad_room_data": room.to_dict(),
+            "diffuser_selection": {
+                "selected_option_key": "catalog:option-123",
+                "selected_operating_point_signature": "catalog:option-123|CFM=450",
+            },
+        }
+    }
+    document = create_project_document(
+        cart,
+        settings={},
+        systems=[],
+        project_name="Studio round trip",
+        engineering_data={"unified_room_registry": service.to_dict()},
+    )
+
+    # JSON encode/decode models a real file save, application close, and reopen.
+    reopened_document = json.loads(json.dumps(document))
+    restored_cart, _, _, _ = restore_project_state(reopened_document)
+    restored_engineering = restore_engineering_data(reopened_document)
+    restored_registry = ProjectRoomService()
+    restored_registry.restore_dict(
+        restore_room_registry(reopened_document))
+
+    restored_room = Room.from_dict(restored_cart["G01"]["cad_room_data"])
+    restored_canonical = restored_registry.find_room(
+        canonical.project_room_id)
+    assert restored_canonical is not None
+    assert restored_room.canonical_room_id == canonical.project_room_id
+    assert restored_room.system_id == "G01"
+    assert restored_room.outdoor_units[0].component_id == "outdoor-site-004"
+    assert restored_room.outdoor_units[0].system_id == "G01"
+    assert restored_room.outdoor_units[0].project_room_id == canonical.project_room_id
+    assert restored_room.outdoor_units[0].x_m == pytest.approx(40.0)
+    assert restored_cart["G01"]["diffuser_selection"]["selected_option_key"] == (
+        "catalog:option-123")
+    assert restored_engineering["unified_room_registry"]["rooms"][0][
+        "project_room_id"] == canonical.project_room_id
