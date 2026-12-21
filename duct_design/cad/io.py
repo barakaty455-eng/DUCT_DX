@@ -68,7 +68,7 @@ def _entity(entity, scale: float, units: str) -> CadEntity:
     return CadEntity(handle, CadEntityKind(kind) if kind in _SUPPORTED else CadEntityKind.UNSUPPORTED, layer, geometry, None, block_name, units)
 
 
-def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int = 100_000_000) -> CadImport:
+def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int = 100_000_000, document=None) -> CadImport:
     """Parse model-space DXF without executing scripts, macros, or external references."""
     if ezdxf is None:
         raise RuntimeError("DXF import requires ezdxf; install it with: pip install ezdxf")
@@ -81,10 +81,13 @@ def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int
         raise ValueError(f"DXF exceeds the configured safety limit of {max_bytes} bytes.")
     if target_units not in _UNIT_TO_IN:
         raise ValueError(f"Unsupported target units: {target_units}")
-    try:
-        doc = ezdxf.readfile(source)
-    except Exception as exc:
-        raise ValueError(f"Could not parse DXF {source}: {exc}") from exc
+    if document is None:
+        try:
+            doc = ezdxf.readfile(source)
+        except Exception as exc:
+            raise ValueError(f"Could not parse DXF {source}: {exc}") from exc
+    else:
+        doc = document
     code = int(doc.header.get("$INSUNITS", 0) or 0)
     units = _UNIT_CODES.get(code, "unitless")
     scale = 1.0 if units == "unitless" else _UNIT_TO_IN[units] / _UNIT_TO_IN[target_units]
