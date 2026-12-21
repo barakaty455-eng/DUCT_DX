@@ -5,6 +5,7 @@ import json
 import os
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -36,6 +37,32 @@ def _candidate(*, height=3.2):
         source_layers=("A-WALL",),
         ceiling_height_m=height,
     )
+
+
+def test_cancelling_studio_rolls_back_provisional_canonical_room():
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    callback_calls = []
+    dialog = CADRoomStudioDialog(
+        project_room_service=service,
+        system_id="G01",
+        system_cfm=500,
+        system_name="G01",
+        on_room_identity_resolved=lambda room: callback_calls.append(room.project_room_id),
+    )
+    snapshot = service.create_snapshot()
+    accepted = service.accept("G01", (_candidate(),))
+    assert accepted.ok
+    assert len(service.list_rooms("G01")) == 1
+
+    dialog._project_room_snapshot = snapshot
+    dialog.project_room = accepted.accepted[0]
+    dialog.reject()
+    app.processEvents()
+
+    assert service.list_rooms("G01") == ()
+    assert callback_calls == []
+    assert dialog.project_room is None
 
 
 def test_canonical_room_id_exists_before_designer_room_data_is_built():
