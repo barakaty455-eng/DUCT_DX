@@ -1287,14 +1287,15 @@ def refresh_stale_banner(app):
         for index in selected
     )
     single_suitable = len(selected) == 1 and selected_suitable
+    any_suitable = bool(table is not None and any(
+        table.item(row, 0) is not None
+        and table.item(row, 0).text() in {"⭐ BEST MATCH", "SUITABLE"}
+        for row in range(table.rowCount())
+    ))
     for name, enabled in (
         ("add_to_cart_btn", current and single_suitable),
         ("combine_btn", current and selected_suitable),
-        ("add_best_btn", current and any(
-            table.item(row, 0) is not None
-            and table.item(row, 0).text() in {"⭐ BEST MATCH", "SUITABLE"}
-            for row in range(table.rowCount())
-        ) if table is not None else False),
+        ("add_best_btn", current and any_suitable),
         ("export", current),
     ):
         widget = getattr(app, name, None)
@@ -1302,7 +1303,7 @@ def refresh_stale_banner(app):
             widget.setEnabled(bool(enabled))
     best_card = getattr(app, "best_card", None)
     if best_card is not None:
-        best_card.setEnabled(current)
+        best_card.setEnabled(current and any_suitable)
     return current
 
 
@@ -1972,30 +1973,39 @@ def _build_equipment_page(app):
     app.selected_label.setWordWrap(True)
     sv.addWidget(app.selected_label)
 
-    bar = QHBoxLayout()
-    app.add_to_cart_btn = _btn("＋ Add Selected Row", "success", app._add_to_selection,
-                               "Add the highlighted row to the Selection Cart.")
+    bar = QGridLayout()
+    bar.setHorizontalSpacing(8)
+    bar.setVerticalSpacing(6)
+    app.add_to_cart_btn = _btn(
+        "＋ Add Selected Row", "success", app._add_to_selection,
+        "Add exactly one highlighted suitable row to the temporary Selection Cart."
+    )
     app.add_to_cart_btn.setEnabled(False)
-    app.add_best_btn = _btn("⭐ Add Best Match", "warning", app._add_best_match,
-                            "Pick the best suitable row automatically and add it.")
+    app.add_best_btn = _btn(
+        "⭐ Add Best Match", "warning", app._add_best_match,
+        "Pick the best current suitable row automatically and add it."
+    )
     app.add_best_btn.setEnabled(False)
     app.combine_btn = _btn(
         "⊕ Combine Units…", "secondary", app._combine_units,
         "Select one or more suitable rows. Set quantities and review combined "
-        "capacity, sensible capacity, airflow, fan speed and ESP compatibility."
+        "cooling, sensible, heating, airflow, fan speed and ESP compatibility."
     )
     app.combine_btn.setEnabled(False)
-    app.export = _btn("💾 Export Results", "secondary", app.export_report,
-                      "Export the current results table (format chosen on the Reports page).")
+    app.export = _btn(
+        "💾 Export Results", "secondary", app.export_report,
+        "Export only the current results snapshot."
+    )
     app.export.setEnabled(False)
-    bar.addWidget(app.add_to_cart_btn)
-    bar.addWidget(app.add_best_btn)
-    bar.addWidget(app.combine_btn)
-    bar.addStretch()
-    bar.addWidget(app.export)
+    bar.addWidget(app.add_to_cart_btn, 0, 0)
+    bar.addWidget(app.add_best_btn, 0, 1)
+    bar.addWidget(app.combine_btn, 1, 0)
+    bar.addWidget(app.export, 1, 1)
+    bar.setColumnStretch(0, 1)
+    bar.setColumnStretch(1, 1)
     rv.addLayout(bar)
 
-    right_tabs.addTab(search_tab, "Catalog Search (Legacy)")
+    right_tabs.addTab(search_tab, "Catalog Search (Legacy / Unconfirmed)")
     right_tabs.setTabToolTip(
         0,
         "Legacy catalogue lookup and cart workflow. Its results are not "
