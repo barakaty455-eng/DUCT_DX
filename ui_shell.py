@@ -883,12 +883,18 @@ class CombineUnitsDialog(QDialog):
         return out
 
     def totals(self):
+        from airflow_utils import combine_selected_unit_airflow
+
         us = self.result_units()
+        airflow = combine_selected_unit_airflow(us)
         return {
             "cap": sum(u["qty"] * u["cap"] for u in us),
             "sens": sum(u["qty"] * u["sens"] for u in us),
             "heat": sum(u["qty"] * u["heat"] for u in us),
-            "flow": sum(u["qty"] * u["flow"] for u in us),
+            # Airflow is only additive when every selected catalog point has
+            # matching fan speed, catalog family and ESP.
+            "flow": airflow["available_unit_cfm"],
+            "airflow_status": airflow["status"],
             "n": sum(u["qty"] for u in us),
         }
 
@@ -902,16 +908,25 @@ class CombineUnitsDialog(QDialog):
 
     def _update(self):
         t = self.totals()
+        airflow_line = (
+            self._check("Airflow", self.req["cfm"], t["flow"])
+            if t["flow"] is not None else
+            "<span style='color:#F59E0B;font-weight:700'>⚠</span> Airflow: "
+            "operating points are missing or incompatible; combined airflow is unverified."
+        )
         lines = [self._check("Cooling capacity", self.req["total"], t["cap"]),
                  self._check("Sensible capacity", self.req["sens"], t["sens"]),
                  self._check("Heating capacity", self.req.get("heat", 0), t["heat"]),
-                 self._check("Airflow", self.req["cfm"], t["flow"])]
+                 airflow_line]
         self.all_ok = (
             self.selection_valid and t["n"] > 0
             and t["cap"] >= self.req["total"]
             and (self.req["sens"] <= 0 or t["sens"] >= self.req["sens"])
             and (self.req.get("heat", 0) <= 0 or t["heat"] >= self.req["heat"])
-            and (self.req["cfm"] <= 0 or t["flow"] >= self.req["cfm"])
+            and (
+                self.req["cfm"] <= 0
+                or (t["flow"] is not None and t["flow"] >= self.req["cfm"])
+            )
         )
         if not self.selection_valid:
             head = (
