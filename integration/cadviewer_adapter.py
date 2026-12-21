@@ -71,6 +71,19 @@ class CadViewerAdapter:
         self.cad_import = None
 
     @staticmethod
+    def _source_fingerprint(path: str | Path) -> str:
+        """Hash a bounded source file before parsing so provenance matches the import."""
+        from hashlib import sha256
+        source = Path(path)
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        max_bytes = 100_000_000
+        if source.stat().st_size > max_bytes:
+            raise ValueError(
+                f"DXF exceeds the configured safety limit of {max_bytes} bytes.")
+        return sha256(source.read_bytes()).hexdigest()
+
+    @staticmethod
     def _read_dxf_document(path: str | Path):
         """Read one bounded DXF document, with the same recovery path as CADViewer."""
         source = Path(path)
@@ -103,11 +116,10 @@ class CadViewerAdapter:
         path = str(path)
         if Path(path).suffix.lower() != ".dxf":
             raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
-        from hashlib import sha256
         from duct_design.cad.io import import_dxf as import_engineering_dxf
-        source_digest = sha256(Path(path).read_bytes()).hexdigest()
+        source_digest = self._source_fingerprint(path)
         document = self._read_dxf_document(path)
-        if sha256(Path(path).read_bytes()).hexdigest() != source_digest:
+        if self._source_fingerprint(path) != source_digest:
             raise ValueError("DXF source changed while it was being parsed.")
         drawing = self._cad_module.open_drawing(path, document=document)
         source_units = (
@@ -176,11 +188,10 @@ class CadViewerAdapter:
         def load():
             if Path(path).suffix.lower() != ".dxf":
                 raise ValueError("Engineering CAD synchronization currently requires DXF; DWG conversion with source provenance is not implemented yet.")
-            from hashlib import sha256
             from duct_design.cad.io import import_dxf as import_engineering_dxf
-            source_digest = sha256(Path(path).read_bytes()).hexdigest()
+            source_digest = self._source_fingerprint(path)
             document = self._read_dxf_document(path)
-            if sha256(Path(path).read_bytes()).hexdigest() != source_digest:
+            if self._source_fingerprint(path) != source_digest:
                 raise ValueError("DXF source changed while it was being parsed.")
             drawing = self._cad_module.open_drawing(path, document=document)
             source_units = (
