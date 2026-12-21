@@ -68,7 +68,7 @@ def _entity(entity, scale: float, units: str) -> CadEntity:
     return CadEntity(handle, CadEntityKind(kind) if kind in _SUPPORTED else CadEntityKind.UNSUPPORTED, layer, geometry, None, block_name, units)
 
 
-def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int = 100_000_000, document=None) -> CadImport:
+def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int = 100_000_000, document=None, source_units_override: str | None = None) -> CadImport:
     """Parse model-space DXF without executing scripts, macros, or external references."""
     if ezdxf is None:
         raise RuntimeError("DXF import requires ezdxf; install it with: pip install ezdxf")
@@ -90,7 +90,15 @@ def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int
         doc = document
     code = int(doc.header.get("$INSUNITS", 0) or 0)
     units = _UNIT_CODES.get(code, "unitless")
-    scale = 1.0 if units == "unitless" else _UNIT_TO_IN[units] / _UNIT_TO_IN[target_units]
+    effective_units = units
+    if units == "unitless" and source_units_override is not None:
+        if source_units_override not in _UNIT_TO_IN or source_units_override == "unitless":
+            raise ValueError(f"Unsupported source unit override: {source_units_override}")
+        effective_units = source_units_override
+    scale = (
+        1.0 if effective_units == "unitless"
+        else _UNIT_TO_IN[effective_units] / _UNIT_TO_IN[target_units]
+    )
     entities: list[CadEntity] = []
     diagnostics: list[CadDiagnostic] = []
     for entity in doc.modelspace():
