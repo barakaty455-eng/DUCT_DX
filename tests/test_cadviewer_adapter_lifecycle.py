@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +21,7 @@ def qapp():
 
 
 def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
+    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
     drawing = SimpleNamespace(unit_scale=1.0)
     render_callbacks = []
@@ -61,6 +63,7 @@ def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
 
 
 def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch):
+    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
     drawing = SimpleNamespace(unit_scale=1.0)
     render_callbacks = []
@@ -72,7 +75,8 @@ def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch
     monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
     monkeypatch.setattr(
         cad_io, "import_dxf",
-        lambda path, *, target_units, document: SimpleNamespace(path=str(path)),
+        lambda path, *, target_units, document, source_units_override=None: (
+            SimpleNamespace(path=str(path))),
     )
     monkeypatch.setattr(
         adapter._cad_module, "open_drawing",
@@ -105,6 +109,7 @@ def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch
 
 
 def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
+    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
     drawing = SimpleNamespace(unit_scale=1.0)
     document = SimpleNamespace(header={})
@@ -151,5 +156,7 @@ def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
     assert viewer_documents == [document]
     assert engineering_documents == [document]
     assert adapter.cad_import.path == "single-source.dxf"
+    import hashlib
+    assert adapter.source_sha256 == hashlib.sha256(b"stable-dxf-source").hexdigest()
     assert completed == ["m"]
     assert adapter.close() is True
