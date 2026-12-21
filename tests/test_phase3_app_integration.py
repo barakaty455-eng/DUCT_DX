@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QItemSelectionModel  # noqa: E402
+from PySide6.QtCore import QItemSelectionModel, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -462,6 +462,93 @@ def test_legacy_unit_selection_does_not_enable_add_for_not_suitable_rows(qapp):
         assert "cannot add as suitable" in window.selected_label.text()
     finally:
         window.close()
+
+
+def test_combine_units_action_passes_all_selected_rows_to_dialog(qapp, monkeypatch):
+    import ui_shell
+
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window)
+        metadata = {
+            "airflow_cfm": 450.0,
+            "airflow_esp_inwg": 0.15,
+            "fan_speed_resolved": "High",
+            "catalog_prefix": "qdmt",
+        }
+        for row in range(2):
+            values = {
+                3: "24K", 4: "24,000", 5: "18,000", 6: "12,000",
+                7: "3.20", 8: "450", 9: "40", 10: "220V/1Ph",
+                11: "42QDMT", 12: "38QDMT", 13: "Indoor dims",
+                14: "Outdoor dims", 15: "High", 16: "Suitable",
+            }
+            for column, value in values.items():
+                window.table.setItem(row, column, QTableWidgetItem(value))
+            window.table.item(row, 0).setData(Qt.UserRole, dict(metadata))
+        window._results_signature = ui_shell.input_signature(window)
+        window.table.selectRow(0)
+        window.table.selectionModel().select(
+            window.table.model().index(1, 0),
+            QItemSelectionModel.Select | QItemSelectionModel.Rows,
+        )
+
+        captured = {}
+
+        class FakeDialog:
+            def __init__(self, _parent, units, requirements):
+                captured["units"] = units
+                captured["requirements"] = requirements
+
+            def exec(self):
+                return 1
+
+            def result_units(self):
+                return [dict(unit, qty=1) for unit in captured["units"]]
+
+            def totals(self):
+                return {"cap": 48_000.0, "sens": 36_000.0,
+                        "heat": 24_000.0, "flow": 900.0, "n": 2}
+
+            all_ok = True
+
+        monkeypatch.setattr(ui_shell, "CombineUnitsDialog", FakeDialog)
+        window._add_combo_to_selection = lambda units, totals, covers: captured.update(
+            added_units=units, totals=totals, covers=covers
+        )
+        window._combine_units()
+
+        assert len(captured["units"]) == 2
+        assert len(captured["added_units"]) == 2
+        assert captured["requirements"]["heat"] == pytest.approx(0.0)
+        assert captured["covers"] is True
+    finally:
+        window.close()
+
+
+def test_combination_airflow_is_not_summed_across_incompatible_esp_points(qapp):
+    import ui_shell
+
+    first = {
+        "model": "MODEL-A", "catalog": "QDMT", "status": "SUITABLE",
+        "cap": 12_000.0, "sens": 9_000.0, "heat": 11_000.0,
+        "flow": 400.0, "eer": 3.0, "power": "220V/1Ph",
+        "airflow_cfm": 400.0, "airflow_esp_inwg": 0.15,
+        "fan_speed_resolved": "High", "catalog_prefix": "qdmt",
+    }
+    second = dict(first, model="MODEL-B", airflow_esp_inwg=0.25)
+    dialog = ui_shell.CombineUnitsDialog(
+        None, [first, second],
+        {"total": 20_000.0, "sens": 15_000.0, "heat": 18_000.0, "cfm": 700.0},
+    )
+    try:
+        assert dialog.selection_valid
+        assert dialog.totals()["flow"] is None
+        assert dialog.totals()["airflow_status"] == "unknown_incompatible_operating_points"
+        assert not dialog.all_ok
+        assert "unverified" in dialog.result_lbl.text().lower()
+    finally:
+        dialog.close()
 
 
 def test_combine_units_dialog_checks_quantities_and_rejects_mixed_catalogs(qapp):
