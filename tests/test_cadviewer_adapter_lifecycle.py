@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +20,8 @@ def qapp():
 
 
 def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
+    monkeypatch.setattr(adapter, "_source_fingerprint", lambda _path: "a" * 64)
     drawing = SimpleNamespace(unit_scale=1.0)
     render_callbacks = []
     completed = []
@@ -63,16 +62,16 @@ def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
 
 
 def test_older_render_completion_is_ignored_after_newer_import(qapp, monkeypatch):
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: b"stable-dxf-source")
     adapter = CadViewerAdapter()
+    monkeypatch.setattr(adapter, "_source_fingerprint", lambda _path: "a" * 64)
     drawing = SimpleNamespace(unit_scale=1.0)
     render_callbacks = []
     completed = []
 
-    import ezdxf
     import duct_design.cad.io as cad_io
     parsed_document = SimpleNamespace(header={})
-    monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
+    monkeypatch.setattr(adapter, "_source_fingerprint", lambda _path: "a" * 64)
+    monkeypatch.setattr(adapter, "_read_dxf_document", lambda _path: parsed_document)
     monkeypatch.setattr(
         cad_io, "import_dxf",
         lambda path, *, target_units, document, source_units_override=None: (
@@ -156,7 +155,6 @@ def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
     assert viewer_documents == [document]
     assert engineering_documents == [document]
     assert adapter.cad_import.path == "single-source.dxf"
-    import hashlib
-    assert adapter.source_sha256 == hashlib.sha256(b"stable-dxf-source").hexdigest()
+    assert adapter.source_sha256 == "a" * 64
     assert completed == ["m"]
     assert adapter.close() is True
