@@ -54,6 +54,19 @@ def test_missing_ceiling_height_blocks_designer_start_instead_of_using_2_8m():
         CADRoomStudioDialog._room_data(accepted.accepted[0])
 
 
+def test_previous_designer_height_cannot_override_missing_canonical_height():
+    service = ProjectRoomService()
+    accepted = service.accept("G01", (_candidate(height=None),))
+    canonical = accepted.accepted[0]
+    previous = {
+        "canonical_room_id": canonical.project_room_id,
+        "geometry_revision": canonical.geometry_revision,
+        "height": 2.8,
+    }
+    with pytest.raises(ValueError, match="Ceiling height is missing"):
+        CADRoomStudioDialog._room_data(canonical, previous)
+
+
 def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
     room_id = "canonical-room-001"
     outdoor = OutdoorUnitPlacement(
@@ -108,6 +121,25 @@ def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
     assert restored.diffusers[0].diffuser_operating_point_signature == (
         "catalog:option-123|CFM=450")
     assert restored.air_distribution_screening["geometry_revision"] == 4
+
+
+def test_outdoor_unit_wrong_system_is_rejected_on_room_restore():
+    room = Room(
+        name="Conference Room",
+        canonical_room_id="canonical-room-002",
+        system_id="G01",
+        geometry_revision=1,
+        height=3.2,
+        walls=[Wall(6.0, 0.0), Wall(4.0, 90.0),
+               Wall(6.0, 180.0), Wall(4.0, 270.0)],
+        outdoor_units=[OutdoorUnitPlacement(
+            x_m=30.0, y_m=30.0, system_id="G02",
+            project_room_id="canonical-room-002",
+            component_id="outdoor-component-wrong-system",
+        )],
+    )
+    with pytest.raises(ValueError, match="system_id does not match"):
+        Room.from_dict(room.to_dict())
 
 
 def test_project_registry_save_restore_keeps_room_identity_and_system_relation():
