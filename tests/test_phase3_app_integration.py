@@ -186,6 +186,8 @@ def test_incomplete_requirement_does_not_claim_a_match(qapp):
         window._p3_search_candidates()
         assert window._p3_outcome is not None
         assert window._p3_outcome.acceptable == ()
+        assert "evaluation not performed" in window.p3_status.text().lower()
+        assert "incomplete" in window.p3_status.text().lower()
     finally:
         window.close()
 
