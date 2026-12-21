@@ -211,6 +211,39 @@ class IndoorUnitPlacement:
             raise ValueError("Indoor Unit indoor_unit_id must be non-empty")
 
 
+@dataclass
+class OutdoorUnitPlacement:
+    """Site-coordinate Outdoor Unit placement linked to one canonical room/system.
+
+    Coordinates intentionally are not checked against the room polygon: an
+    Outdoor Unit may be on a roof, balcony, service yard, or elsewhere on site.
+    """
+
+    x_m: float
+    y_m: float
+    system_id: str
+    project_room_id: str
+    rotation_deg: float = 0.0
+    component_id: str = field(default_factory=new_entity_id)
+
+    def __post_init__(self):
+        self.component_id = str(self.component_id or "").strip()
+        self.system_id = str(self.system_id or "").strip()
+        self.project_room_id = str(self.project_room_id or "").strip()
+        if not self.component_id:
+            raise ValueError("Outdoor Unit component_id must be non-empty")
+        if not self.system_id:
+            raise ValueError("Outdoor Unit system_id must be non-empty")
+        if not self.project_room_id:
+            raise ValueError("Outdoor Unit project_room_id must be non-empty")
+        values = (self.x_m, self.y_m, self.rotation_deg)
+        if not all(math.isfinite(float(value)) for value in values):
+            raise ValueError("Outdoor Unit site coordinates and rotation must be finite")
+        self.x_m = float(self.x_m)
+        self.y_m = float(self.y_m)
+        self.rotation_deg = float(self.rotation_deg)
+
+
 def _center_saved_component(item, kind):
     x_m, y_m = float(item["x_m"]), float(item["y_m"])
     rotation = float(item.get("rotation_deg", 0.0))
@@ -242,6 +275,7 @@ class Room:
     air_distribution_screening: dict[str, object] = field(default_factory=dict)
     dampers: list = field(default_factory=list)
     indoor_units: list = field(default_factory=list)
+    outdoor_units: list = field(default_factory=list)
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
@@ -398,6 +432,15 @@ class Room:
                  "rotation_deg": item.rotation_deg, "anchor": "center"}
                 for item in self.indoor_units
             ],
+            "outdoor_units": [
+                {"component_id": item.component_id,
+                 "system_id": item.system_id,
+                 "project_room_id": item.project_room_id,
+                 "x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg,
+                 "coordinate_space": "site"}
+                for item in self.outdoor_units
+            ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
             "engineering_status": self.engineering_status,
@@ -504,6 +547,22 @@ class Room:
             )
             for item in d.get("indoor_units", [])
         ]
+        r.outdoor_units = [
+            OutdoorUnitPlacement(
+                x_m=float(item["x_m"]),
+                y_m=float(item["y_m"]),
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+                component_id=str(item["component_id"]),
+                system_id=str(item["system_id"]),
+                project_room_id=str(item["project_room_id"]),
+            )
+            for item in d.get("outdoor_units", [])
+        ]
+        if r.canonical_room_id:
+            for placement in r.outdoor_units:
+                if placement.project_room_id != r.canonical_room_id:
+                    raise ValueError(
+                        "Outdoor Unit project_room_id does not match its Room.")
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -2855,6 +2914,15 @@ class RoomDesignerDialog(QDialog):
                      else self.room.geometry_revision),
                  "stale": ret.stale, "stale_reason": ret.stale_reason}
                 for ret in self.room.returns
+            ],
+            "outdoor_units": [
+                {"component_id": item.component_id,
+                 "system_id": item.system_id,
+                 "project_room_id": item.project_room_id,
+                 "x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg,
+                 "coordinate_space": "site"}
+                for item in self.room.outdoor_units
             ],
         }
 
