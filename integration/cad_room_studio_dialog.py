@@ -166,6 +166,14 @@ class CADRoomStudioDialog(QDialog):
                 return
             candidate = replace(candidate, ceiling_height_m=float(height))
 
+        candidate = replace(
+            candidate,
+            metadata={
+                **dict(candidate.metadata),
+                "source_sha256": str(result.source_sha256 or ""),
+                "resolved_units": result.resolved_units,
+            },
+        )
         try:
             accepted = self.project_room_service.accept(self.system_id, (candidate,))
             if accepted.errors:
