@@ -5444,7 +5444,8 @@ class App(QMainWindow):
             return
         catalogs = {u["catalog"] for u in units}
         supplies = {u["power"] for u in units if u["power"]}
-        if len(catalogs) > 1 or len(supplies) > 1:
+        all_power_known = all(bool(u["power"]) for u in units)
+        if len(catalogs) > 1 or len(supplies) != 1 or not all_power_known:
             QMessageBox.warning(
                 self, "Incompatible unit group",
                 "Combine Units currently requires one catalog family and a "
@@ -5455,6 +5456,7 @@ class App(QMainWindow):
         req = {
             "total": ui_shell._num(self.btu.text()) * (1 + self.capm.value() / 100),
             "sens": ui_shell._num(self.sens.text()) * (1 + self.safm.value() / 100),
+            "heat": ui_shell._num(self.heat.text()),
             "cfm": ui_shell._num(self.cfm.text()) * (1 + self.afm.value() / 100),
         }
         dlg = ui_shell.CombineUnitsDialog(self, units, req)
@@ -5485,6 +5487,14 @@ class App(QMainWindow):
             QMessageBox.warning(
                 self, "Incompatible catalog families",
                 "A combined selection must use one catalog family."
+            )
+            return
+        supplies = {str(u.get("power") or "") for u in units if u.get("power")}
+        if len(supplies) != 1 or any(not u.get("power") for u in units):
+            QMessageBox.warning(
+                self, "Unknown or incompatible power supply",
+                "A combined selection requires a known, consistent power-supply "
+                "specification for every unit."
             )
             return
         override_reason = ""
