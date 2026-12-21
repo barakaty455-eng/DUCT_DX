@@ -8574,6 +8574,26 @@ class App(QMainWindow):
             payload = dialog.get_result_data()
             result = payload["result"]
             canonical = payload["project_room"]
+            workspace_result = payload["workspace_result"]
+            from hashlib import sha256
+            from uuid import uuid4
+            from integration.cad_relationship_adapters import CadDrawingIdentity
+            source_path = Path(workspace_result.source_drawing)
+            source_bytes = source_path.read_bytes()
+            source_digest = sha256(source_bytes).hexdigest()
+            cad_import = workspace_result.cad_import
+            if cad_import.path != str(source_path):
+                raise ValueError("CAD source path does not match the shared engineering import.")
+            drawing_identity = CadDrawingIdentity(
+                drawing_id=source_path.stem,
+                session_id=uuid4().hex,
+                revision=f"sha256:{source_digest}",
+                import_fingerprint=source_digest,
+            )
+            if sha256(source_path.read_bytes()).hexdigest() != source_digest:
+                raise ValueError("CAD source changed while the Studio result was being saved.")
+            self._remember_cad_drawing_source(
+                source_path, drawing_identity, cad_import)
             if payload["system_id"] != sys_name or canonical.system_id != sys_name:
                 raise ValueError("Studio result belongs to a different HVAC system.")
             room_data = dict(result["room_dict"])
