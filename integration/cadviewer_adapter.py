@@ -105,7 +105,10 @@ class CadViewerAdapter:
         from duct_design.cad.io import import_dxf as import_engineering_dxf
         document = self._read_dxf_document(path)
         drawing = self._cad_module.open_drawing(path, document=document)
-        source_units = self._units_from_scale(drawing.unit_scale)
+        source_units = (
+            self._units_from_scale(drawing.unit_scale)
+            if getattr(drawing, "unit_metadata_present", False) else None
+        )
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
@@ -170,7 +173,10 @@ class CadViewerAdapter:
             from duct_design.cad.io import import_dxf as import_engineering_dxf
             document = self._read_dxf_document(path)
             drawing = self._cad_module.open_drawing(path, document=document)
-            source_units = self._units_from_scale(drawing.unit_scale)
+            source_units = (
+                self._units_from_scale(drawing.unit_scale)
+                if getattr(drawing, "unit_metadata_present", False) else None
+            )
             resolved = source_units or explicit_units
             if resolved not in UNIT_SCALES:
                 raise ValueError(
