@@ -436,6 +436,7 @@ def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale
         assert window.add_to_cart_btn.isEnabled()
 
         before = dict(window.cart)
+        original_signature = window._results_signature
         window.esp_source.setText("Different documented ESP reference")
 
         assert not window.stale_banner.isHidden()
@@ -447,6 +448,17 @@ def test_legacy_unit_actions_are_disabled_and_rejected_when_results_become_stale
         window._add_to_selection()
         window._add_best_match()
         window.export_report()
+
+        # Re-rendering cached rows for sorting must not refresh their source
+        # signature or re-enable actions after the requirement was edited.
+        import ui_shell
+        window._last_render = ([], 18_000.0, 13_000.0, 750.0, 0.15, "High", 43, False)
+        window.render = lambda *_args: setattr(
+            window, "_results_signature", ui_shell.input_signature(window)
+        )
+        window._on_result_header_clicked(2)
+        assert window._results_signature == original_signature
+        assert not window.add_to_cart_btn.isEnabled()
         assert window.cart == before
     finally:
         window.close()
