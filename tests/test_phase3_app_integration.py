@@ -587,6 +587,9 @@ def test_selection_cart_displays_airflow_confirmation_and_override_provenance(qa
                 "selection_confirmed": False,
                 "status": "NOT SUITABLE (combined)",
                 "manual_override_reason": "Operating points require review",
+                "units": [{
+                    "model": "53QDMT30-718", "table_prefix": "", "qty": 2,
+                }],
             }
         }
         window._render_cart()
