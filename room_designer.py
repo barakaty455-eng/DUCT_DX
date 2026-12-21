@@ -1924,6 +1924,22 @@ class RoomDesignerDialog(QDialog):
             self._flush_canvas_refresh)
         self.build_ui()
 
+    def accept(self):
+        """Apply the same engineering save gates before closing the designer."""
+        try:
+            result = self.get_result_data()
+            blockers = list(result.get("apply_blockers", []))
+        except (KeyError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Room layout not saved", str(exc))
+            return
+        if blockers:
+            QMessageBox.warning(
+                self, "Room layout is not ready",
+                "Resolve these issues before saving the Studio draft:\\n"
+                + "\\n".join(str(reason) for reason in blockers))
+            return
+        super().accept()
+
     def done(self, result):
         self._canvas_refresh_timer.stop()
         view3d = getattr(self, "view3d", None)
