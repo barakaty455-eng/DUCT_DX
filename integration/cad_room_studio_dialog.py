@@ -34,6 +34,7 @@ class CADRoomStudioDialog(QDialog):
         existing_room_data: dict | None = None,
         n_target_provider: Callable | None = None,
         return_spec_provider: Callable | None = None,
+        on_room_identity_resolved: Callable | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle(f"CAD Room Studio — {system_name}")
@@ -47,6 +48,7 @@ class CADRoomStudioDialog(QDialog):
         self.existing_room_data = dict(existing_room_data or {})
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
+        self.on_room_identity_resolved = on_room_identity_resolved
         self.workspace_result = None
         self.project_room = None
         self.result_data = None
@@ -190,6 +192,8 @@ class CADRoomStudioDialog(QDialog):
             if project_room.system_id != self.system_id:
                 raise ValueError("Canonical room belongs to a different HVAC system.")
             room_data = self._room_data(project_room, self.existing_room_data)
+            if self.on_room_identity_resolved is not None:
+                self.on_room_identity_resolved(project_room)
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Canonical room unavailable", str(exc))
             self.reject()
