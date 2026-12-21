@@ -205,6 +205,8 @@ class CADRoomStudioDialog(QDialog):
                 system_name=self.system_name,
                 n_target_provider=self.n_target_provider,
                 return_spec_provider=self.return_spec_provider,
+                system_id=self.system_id,
+                project_room_id=project_room.project_room_id,
             )
             self._designer.setWindowFlags(Qt.Widget)
             self.pages.addWidget(self._designer)
