@@ -5464,8 +5464,10 @@ class App(QMainWindow):
             )
             return
         catalogs = {str(u["catalog"] or "").strip() for u in units}
-        supplies = {str(u["power"] or "").strip() for u in units if u["power"]}
-        all_power_known = all(bool(u["power"]) for u in units)
+        power_values = [str(u.get("power") or "").strip() for u in units]
+        unknown_power = {"", "—", "-", "unknown", "n/a", "not published"}
+        supplies = {value for value in power_values if value.lower() not in unknown_power}
+        all_power_known = all(value.lower() not in unknown_power for value in power_values)
         if len(catalogs) != 1 or "" in catalogs or len(supplies) != 1 or not all_power_known:
             QMessageBox.warning(
                 self, "Incompatible unit group",
@@ -5521,8 +5523,12 @@ class App(QMainWindow):
                 "A combined selection must use one known catalog family."
             )
             return
-        supplies = {str(u.get("power") or "") for u in units if u.get("power")}
-        if len(supplies) != 1 or any(not u.get("power") for u in units):
+        power_values = [str(u.get("power") or "").strip() for u in units]
+        unknown_power = {"", "—", "-", "unknown", "n/a", "not published"}
+        supplies = {value for value in power_values if value.lower() not in unknown_power}
+        if len(supplies) != 1 or any(
+            value.lower() in unknown_power for value in power_values
+        ):
             QMessageBox.warning(
                 self, "Unknown or incompatible power supply",
                 "A combined selection requires a known, consistent power-supply "
