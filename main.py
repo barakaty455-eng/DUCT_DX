@@ -5455,10 +5455,10 @@ class App(QMainWindow):
                 + ", ".join(unsuitable)
             )
             return
-        catalogs = {u["catalog"] for u in units}
-        supplies = {u["power"] for u in units if u["power"]}
+        catalogs = {str(u["catalog"] or "").strip() for u in units}
+        supplies = {str(u["power"] or "").strip() for u in units if u["power"]}
         all_power_known = all(bool(u["power"]) for u in units)
-        if len(catalogs) > 1 or len(supplies) != 1 or not all_power_known:
+        if len(catalogs) != 1 or "" in catalogs or len(supplies) != 1 or not all_power_known:
             QMessageBox.warning(
                 self, "Incompatible unit group",
                 "Combine Units currently requires one catalog family and a "
