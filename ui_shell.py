@@ -803,8 +803,12 @@ class CombineUnitsDialog(QDialog):
         self.setSizeGripEnabled(True)
         self.units, self.req = units, req
         catalogs = {str(unit.get("catalog") or "") for unit in units}
-        supplies = {str(unit.get("power") or "") for unit in units if unit.get("power")}
-        all_power_known = all(bool(unit.get("power")) for unit in units)
+        power_values = [
+            str(unit.get("power") or "").strip() for unit in units
+        ]
+        unknown_power = {"", "—", "-", "unknown", "n/a", "not published"}
+        supplies = {value for value in power_values if value.lower() not in unknown_power}
+        all_power_known = all(value.lower() not in unknown_power for value in power_values)
         unsuitable = [
             str(unit.get("model") or "Unknown")
             for unit in units
