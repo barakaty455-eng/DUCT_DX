@@ -88,11 +88,14 @@ class CadViewerAdapter:
         from duct_design.cad.io import import_dxf as import_engineering_dxf
         document = ezdxf.readfile(path)
         drawing = self._cad_module.open_drawing(path, document=document)
-        cad_import = import_engineering_dxf(path, target_units="meters", document=document)
         source_units = self._units_from_scale(drawing.unit_scale)
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
+        cad_import = import_engineering_dxf(
+            path, target_units="meters", document=document,
+            source_units_override=resolved,
+        )
         self.viewer._apply_drawing(
             path, drawing, self._cad_module.build_snap_data(drawing),
             incremental=False,
@@ -151,12 +154,15 @@ class CadViewerAdapter:
             from duct_design.cad.io import import_dxf as import_engineering_dxf
             document = ezdxf.readfile(path)
             drawing = self._cad_module.open_drawing(path, document=document)
-            cad_import = import_engineering_dxf(path, target_units="meters", document=document)
             source_units = self._units_from_scale(drawing.unit_scale)
             resolved = source_units or explicit_units
             if resolved not in UNIT_SCALES:
                 raise ValueError(
                     "DXF units are missing or ambiguous; choose the drawing units explicitly.")
+            cad_import = import_engineering_dxf(
+                path, target_units="meters", document=document,
+                source_units_override=resolved,
+            )
             # Build the snap index here, on the worker thread: it is the most
             # expensive part of applying a large drawing and must never block
             # the GUI thread (see the CADViewer freeze diagnosis).
