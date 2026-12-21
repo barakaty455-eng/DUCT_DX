@@ -61,6 +61,20 @@ def test_missing_ceiling_height_blocks_designer_start_instead_of_using_2_8m():
         CADRoomStudioDialog._room_data(accepted.accepted[0])
 
 
+def test_room_deserialization_rejects_missing_ceiling_height():
+    with pytest.raises(ValueError, match="Room ceiling height is missing"):
+        Room.from_dict({
+            "canonical_room_id": "canonical-room-no-height",
+            "system_id": "G01",
+            "walls": [
+                {"length": 6.0, "angle": 0.0},
+                {"length": 4.0, "angle": 90.0},
+                {"length": 6.0, "angle": 180.0},
+                {"length": 4.0, "angle": 270.0},
+            ],
+        })
+
+
 def test_previous_designer_height_cannot_override_missing_canonical_height():
     service = ProjectRoomService()
     accepted = service.accept("G01", (_candidate(height=None),))
