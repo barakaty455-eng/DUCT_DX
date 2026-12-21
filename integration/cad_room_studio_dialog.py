@@ -110,6 +110,7 @@ class CADRoomStudioDialog(QDialog):
             data.update({
                 "name": project_room.name,
                 "canonical_room_id": project_room.project_room_id,
+                "system_id": project_room.system_id,
                 "geometry_revision": project_room.geometry_revision,
             })
             return data
@@ -119,6 +120,7 @@ class CADRoomStudioDialog(QDialog):
         return {
             "name": project_room.name,
             "canonical_room_id": project_room.project_room_id,
+            "system_id": project_room.system_id,
             "geometry_revision": project_room.geometry_revision,
             "height": float(project_room.ceiling_height_m),
             "wall_thickness": 0.20,
