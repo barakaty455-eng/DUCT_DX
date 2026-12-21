@@ -1258,12 +1258,14 @@ def input_signature(app):
     results on screen still match the inputs."""
     return (
         tuple(w.text().strip() for w in (
-            app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
-            app.ceiling_void, app.ceiling_clear, app.drain_run)),
+            app.btu, app.sens, app.cfm, app.heat, app.esp, app.esp_source,
+            app.max_sound, app.ceiling_void, app.ceiling_clear, app.drain_run)),
         tuple(w.currentText() for w in (
             app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed)),
         tuple(w.value() for w in (app.capm, app.afm, app.safm)),
         app.ceiling_enforce.isChecked(),
+        getattr(app, "_esp_value_origin", None),
+        getattr(app, "_esp_is_estimate", False),
     )
 
 
@@ -1307,7 +1309,8 @@ def refresh_stale_banner(app):
 def connect_result_input_watchers(app):
     """Refresh stale-result gating immediately when any search input changes."""
     widgets = (
-        app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
+        app.btu, app.sens, app.cfm, app.heat, app.esp, app.esp_source,
+        app.max_sound,
         app.ceiling_void, app.ceiling_clear, app.drain_run,
         app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed,
         app.capm, app.afm, app.safm, app.ceiling_enforce,
