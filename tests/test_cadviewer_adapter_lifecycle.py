@@ -31,7 +31,7 @@ def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
     monkeypatch.setattr(ezdxf, "readfile", lambda _path: parsed_document)
     monkeypatch.setattr(
         cad_io, "import_dxf",
-        lambda path, *, target_units, document: SimpleNamespace(path=str(path)),
+        lambda path, *, target_units, document, source_units_override=None: SimpleNamespace(path=str(path)),
     )
     monkeypatch.setattr(
         adapter._cad_module, "open_drawing",
@@ -123,7 +123,7 @@ def test_async_import_parses_dxf_once_and_shares_document(qapp, monkeypatch):
     )
     monkeypatch.setattr(
         cad_io, "import_dxf",
-        lambda path, *, target_units, document=None: (
+        lambda path, *, target_units, document=None, source_units_override=None: (
             engineering_documents.append(document)
             or SimpleNamespace(path=str(path), target_units=target_units)
         ),
