@@ -553,6 +553,59 @@ def test_combination_airflow_is_not_summed_across_incompatible_esp_points(qapp):
         dialog.close()
 
 
+def test_selection_cart_displays_airflow_confirmation_and_override_provenance(qapp):
+    window = _window_with_room()
+    try:
+        window.cart = {
+            "AHU-1": {
+                "system": "AHU-1",
+                "catalog": "QDMT",
+                "model": "53QDMT30-718 + 53QDMT30-718",
+                "table_prefix": "",
+                "class_kbtu": 60.0,
+                "rated_capacity": 53_080.0,
+                "indoor_model": "42QDMT30 + 42QDMT30",
+                "outdoor_model": "38QDMT30 + 38QDMT30",
+                "indoor_dims": "—",
+                "outdoor_dims": "—",
+                "total_btu": 48_000.0,
+                "sensible_btu": 36_000.0,
+                "cfm": 1_400.0,
+                "available_unit_cfm": None,
+                "available_unit_cfm_status": "unknown_incompatible_operating_points",
+                "required_esp_inwg": 0.15,
+                "required_esp_provenance": {
+                    "source_reference": "HAP system ESP schedule"
+                },
+                "airflow_esp_inwg": None,
+                "fan_speed_resolved": None,
+                "outdoor": 43,
+                "fan": "High",
+                "sound_dba": 42.0,
+                "power_supply": "220V/1Ph",
+                "eer": 3.0,
+                "selection_confirmed": False,
+                "status": "NOT SUITABLE (combined)",
+                "manual_override_reason": "Operating points require review",
+            }
+        }
+        window._render_cart()
+        headers = [
+            window.cart_table.horizontalHeaderItem(column).text()
+            for column in range(window.cart_table.columnCount())
+        ]
+        assert "Available Unit Airflow (CFM)" in headers
+        assert "Airflow Point Status" in headers
+        assert "Engineering Confirmation" in headers
+        assert "Manual Review Reason" in headers
+        row = 0
+        assert window.cart_table.item(row, headers.index("Available Unit Airflow (CFM)")).text() == "Unknown / unverified"
+        assert window.cart_table.item(row, headers.index("Engineering Confirmation")).text() == "Unconfirmed"
+        assert window.cart_table.item(row, headers.index("Manual Review Reason")).text() == "Operating points require review"
+    finally:
+        window.close()
+
+
 def test_combine_units_dialog_checks_quantities_and_rejects_mixed_catalogs(qapp):
     import ui_shell
 
