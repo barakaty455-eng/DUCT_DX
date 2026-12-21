@@ -453,12 +453,15 @@ class Room:
     @staticmethod
     def from_dict(d):
         d = ensure_indoor_unit_ids(d)
+        if d.get("height") is None:
+            raise ValueError(
+                "Room ceiling height is missing; an explicit verified height is required.")
         r = Room(
             name=d.get("name", "Room"),
             canonical_room_id=d.get("canonical_room_id"),
             system_id=d.get("system_id"),
             geometry_revision=d.get("geometry_revision"),
-            height=float(d.get("height", 2.80)),
+            height=float(d["height"]),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
             walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
             origin=tuple(float(value) for value in d.get("origin", (0.0, 0.0))),
@@ -1839,7 +1842,8 @@ class RoomDesignerDialog(QDialog):
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
                  min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
                  system_id: str | None = None,
-                 project_room_id: str | None = None):
+                 project_room_id: str | None = None,
+                 allow_demo_room: bool = False):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
         self.resize(1340, 820)
@@ -1878,6 +1882,10 @@ class RoomDesignerDialog(QDialog):
                 self.room.system_id = self.system_id
             self.layout_stale = self.room.layout_stale
         else:
+            if not allow_demo_room:
+                raise ValueError(
+                    "Room Designer requires canonical room data with an explicit ceiling height. "
+                    "Use CAD Room Studio to import or restore a ProjectRoom first.")
             self.layout_validation_errors = []
             self.room = default_cad_room()
             self.layout_stale = False
@@ -3028,7 +3036,9 @@ class RoomDesignerDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.dlg = RoomDesignerDialog(self, system_name="Standalone Test", system_cfm=1200)
+        self.dlg = RoomDesignerDialog(
+            self, system_name="Standalone Test", system_cfm=1200,
+            allow_demo_room=True)
         self.setCentralWidget(self.dlg)
         self.setWindowTitle("Room Designer Standalone")
         self.resize(1340, 840)
