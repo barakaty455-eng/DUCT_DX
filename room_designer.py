@@ -1935,8 +1935,8 @@ class RoomDesignerDialog(QDialog):
         if blockers:
             QMessageBox.warning(
                 self, "Room layout is not ready",
-                "Resolve these issues before saving the Studio draft:\\n"
-                + "\\n".join(str(reason) for reason in blockers))
+                "Resolve these issues before saving the Studio draft:\n"
+                + "\n".join(str(reason) for reason in blockers))
             return
         super().accept()
 
