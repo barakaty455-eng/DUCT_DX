@@ -3351,7 +3351,6 @@ class App(QMainWindow):
         """Rebuild only CAD contexts whose persisted source fingerprint still matches."""
         from hashlib import sha256
 
-        from duct_design.cad.io import import_dxf
         from integration.referential_integrity import CadDrawingContext
 
         if raw_sources is None:
@@ -8526,7 +8525,9 @@ class App(QMainWindow):
         source_path = Path(workspace_result.source_drawing)
         try:
             source_bytes = source_path.read_bytes()
-            cad_import = import_dxf(source_path, target_units="meters")
+            cad_import = workspace_result.cad_import
+            if cad_import.path != str(source_path):
+                raise ValueError("The accepted CAD import does not match the selected source path.")
             digest = sha256(source_bytes).hexdigest()
             if sha256(source_path.read_bytes()).hexdigest() != digest:
                 raise ValueError("The CAD source changed while it was being imported.")
