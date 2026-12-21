@@ -22,6 +22,7 @@ class CADWorkspaceResult:
     resolved_units: str | None
     acceptance_status: str
     cad_import: CadImport
+    source_sha256: str = ""
 
 
 class CADWorkspaceDialog(QDialog):
@@ -129,6 +130,7 @@ class CADWorkspaceDialog(QDialog):
             resolved_units=self.adapter.resolved_units,
             acceptance_status="accepted",
             cad_import=self.adapter.cad_import,
+            source_sha256=str(self.adapter.source_sha256 or ""),
         )
         self.accept()
 
