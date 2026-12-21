@@ -2912,8 +2912,21 @@ class RoomDesignerDialog(QDialog):
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
         room_dict["engineering_status"] = "PRELIMINARY"
-        room_dict["air_distribution_screening"] = dict(
+        screening = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
+        screening.update({
+            "project_room_id": self.room.canonical_room_id,
+            "system_id": self.room.system_id,
+            "geometry_revision": self.room.geometry_revision,
+            "diffuser_option_key": self.active_option_key,
+            "operating_point_signature": self.active_operating_point_signature,
+            "coverage_status": "not_calculated",
+            "coverage_note": (
+                "This result is throw screening only. Spatial jet trajectory, "
+                "ADPI, and room coverage are not calculated by this workflow."
+            ),
+        })
+        room_dict["air_distribution_screening"] = screening
         from room_designer_engineering import room_layout_apply_blockers
         apply_blockers = room_layout_apply_blockers(
             geometry_valid=self.room.geometry.is_valid,
@@ -2945,8 +2958,7 @@ class RoomDesignerDialog(QDialog):
             "engineering_status": "PRELIMINARY",
             "selected_diffuser_option_key": self.active_option_key,
             "selected_operating_point_signature": self.active_operating_point_signature,
-            "air_distribution_screening": dict(
-                self.active_throw_calculation or self.room.air_distribution_screening),
+            "air_distribution_screening": dict(screening),
             "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
