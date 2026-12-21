@@ -57,6 +57,10 @@ class CADRoomStudioDialog(QDialog):
         self.stage_label = QLabel("1 / 3 — Import CAD and select one room")
         self.stage_label.setWordWrap(True)
         root.addWidget(self.stage_label)
+        self.room_summary = QLabel("")
+        self.room_summary.setWordWrap(True)
+        self.room_summary.setVisible(False)
+        root.addWidget(self.room_summary)
         self.pages = QStackedWidget()
         root.addWidget(self.pages, 1)
 
@@ -65,17 +69,6 @@ class CADRoomStudioDialog(QDialog):
         self.pages.addWidget(self.cad_page)
         self.cad_page.accepted.connect(self._on_cad_accepted)
         self.cad_page.rejected.connect(self._on_embedded_cad_rejected)
-
-        self.room_page = QWidget()
-        room_layout = QVBoxLayout(self.room_page)
-        room_layout.addWidget(QLabel(
-            "Canonical room identity is resolved before design. "
-            "The designer receives this exact room geometry and revision."
-        ))
-        self.room_summary = QLabel("")
-        self.room_summary.setWordWrap(True)
-        room_layout.addWidget(self.room_summary)
-        self.pages.addWidget(self.room_page)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.buttons.rejected.connect(self.reject)
