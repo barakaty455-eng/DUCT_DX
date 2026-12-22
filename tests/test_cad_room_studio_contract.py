@@ -59,9 +59,14 @@ def test_room_designer_geometry_edits_update_canonical_room_live():
         ),
     )
     try:
+        designer.tabs.setCurrentIndex(designer.TAB_3D)
+        assert designer.view3d.room is designer.room
         designer.room.walls[0].length = 7.0
         designer.room.walls[2].length = 7.0
         designer._invalidate_layout_if_geometry_changed()
+        designer._update_3d()
+        assert designer.view3d.room is designer.room
+        assert designer.view3d.room.geometry.vertices == designer.room.geometry.vertices
 
         updated = service.find_room(canonical.project_room_id)
         assert updated is not None
