@@ -1977,8 +1977,7 @@ class RoomDesignerDialog(QDialog):
                 self.room.name = system_name
 
         if self.n_target_provider is not None and self.room.geometry.is_valid:
-            self._apply_diffuser_spec(self.n_target_provider(
-                room_layout_from_cad(self.room.to_dict())))
+            self._apply_diffuser_spec(self._resolve_n_target_spec())
             if hasattr(self, "plan"):
                 self.plan.face_half_extent_m = self.face_half_extent_m
 
@@ -2045,6 +2044,30 @@ class RoomDesignerDialog(QDialog):
         if view3d is not None:
             view3d.close_plotter()
         super().closeEvent(event)
+
+    def _resolve_n_target_spec(self):
+        """Call legacy one-argument or canonical-room-aware two-argument providers."""
+        if self.n_target_provider is None:
+            return None
+        layout = room_layout_from_cad(self.room.to_dict())
+        import inspect
+        try:
+            parameters = tuple(inspect.signature(self.n_target_provider).parameters.values())
+        except (TypeError, ValueError):
+            parameters = ()
+        accepts_room_id = (
+            any(item.kind is inspect.Parameter.VAR_POSITIONAL for item in parameters)
+            or len([
+                item for item in parameters
+                if item.kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]) >= 2
+        )
+        if accepts_room_id:
+            return self.n_target_provider(layout, self.project_room_id)
+        return self.n_target_provider(layout)
 
     def _apply_diffuser_spec(self, spec):
         if spec is None:
@@ -2191,8 +2214,7 @@ class RoomDesignerDialog(QDialog):
                             # Re-evaluate the selected diffuser against the edited
                             # room dimensions/height. Existing placements remain
                             # stale until they are revalidated or recreated.
-                            current_spec = self.n_target_provider(
-                                room_layout_from_cad(self.room.to_dict()))
+                            current_spec = self._resolve_n_target_spec()
                             self._apply_diffuser_spec(current_spec)
                     except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                         self.room.layout_stale = True
