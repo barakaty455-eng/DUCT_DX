@@ -16,7 +16,9 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QItemSelectionModel, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractItemView, QApplication, QMessageBox, QTableWidgetItem,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -409,7 +411,7 @@ def test_legacy_unit_table_supports_multiple_row_selection_and_routes_to_combine
     window = _window_with_room()
     try:
         _populate_legacy_result_rows(window)
-        assert window.table.selectionMode() == window.table.ExtendedSelection
+        assert window.table.selectionMode() == QAbstractItemView.SelectionMode.ExtendedSelection
 
         window.table.selectRow(0)
         window.table.selectionModel().select(

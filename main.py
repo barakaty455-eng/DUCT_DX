@@ -5377,6 +5377,7 @@ class App(QMainWindow):
             "fan": self.fan_speed.currentText(),
             "status": status,
             "manual_override_reason": manual_override_reason or None,
+            "decision_reason": reason or None,
             "floor_area_ft2": (
                 self.systems[self._current_system_idx].get("floor_area_ft2", 0.0)
                 if (self.systems and 0 <= self._current_system_idx < len(self.systems))

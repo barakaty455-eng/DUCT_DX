@@ -1,7 +1,6 @@
 """Deferred Qt entry-point tests for the unified project export action."""
 from __future__ import annotations
 
-import json
 import os
 from types import SimpleNamespace
 
@@ -204,7 +203,7 @@ def _saved_export_window(main, tmp_path, *, with_terminal=False):
     return window
 
 
-def test_unified_export_uses_verified_persisted_sources_through_real_service(
+def test_unified_export_blocks_verified_sources_without_routing(
     qapp, monkeypatch, tmp_path,
 ):
     from hashlib import sha256
@@ -296,8 +295,8 @@ def test_unified_export_uses_verified_persisted_sources_through_real_service(
     monkeypatch.setattr(ProjectCadExportService, "prepare", trace_prepare)
     try:
         window.project_export_btn.click()
-        assert not dialog_errors
-        assert output_path.exists()
+        assert dialog_errors and "routing/sizing" in dialog_errors[-1]
+        assert not output_path.exists()
         assert len(workflows) == 1
         assert workflows[0].readiness.state.value == "ready_with_warnings"
         assert len(workflows[0].snapshot.cad_references) == 1
@@ -306,27 +305,14 @@ def test_unified_export_uses_verified_persisted_sources_through_real_service(
         terminal = workflows[0].snapshot.terminals[0]
         assert (terminal.placement.x_m, terminal.placement.y_m) == (2.0, 3.0)
         assert terminal.placement.rotation_deg is None
-        exported = ezdxf.readfile(output_path)
-        assert len(exported.modelspace().query("POINT")) == 1
-        assert not exported.modelspace().query("INSERT")
-        point = exported.modelspace().query("POINT")[0]
-        payload = json.loads("".join(
-            item.value for item in point.get_xdata("HVAC_DUCT_DX")[2:]
-            if item.code == 1000
-        ))
-        assert payload["drawing_id"] == "DRAWING-1"
-        assert payload["drawing_revision"] == f"sha256:{fingerprint}"
-        assert payload["import_fingerprint"] == fingerprint
-        assert "rotation_deg" not in payload
     finally:
         window._shutdown_accepted = True
         window.close()
 
 
-def test_unified_export_real_service_covers_blocked_partial_success_cancel_and_overwrite(
+def test_unified_export_real_service_blocks_unrouted_partial_and_preserves_cancel_overwrite(
     qapp, monkeypatch, tmp_path,
 ):
-    import ezdxf
     import main
     from integration.project_cad_export_service import ProjectCadExportService
 
@@ -343,6 +329,7 @@ def test_unified_export_real_service_covers_blocked_partial_success_cancel_and_o
     questions = []
     answers = []
     warnings = []
+    errors = []
     monkeypatch.setattr(
         main.QMessageBox,
         "question",
@@ -354,6 +341,11 @@ def test_unified_export_real_service_covers_blocked_partial_success_cancel_and_o
         main.QMessageBox,
         "warning",
         lambda *args, **kwargs: warnings.append(args[2]),
+    )
+    monkeypatch.setattr(
+        main.QMessageBox,
+        "critical",
+        lambda *args, **kwargs: errors.append(args[2]),
     )
     monkeypatch.setattr(
         main.QMessageBox, "information", staticmethod(lambda *_a, **_k: main.QMessageBox.Ok),
@@ -384,12 +376,8 @@ def test_unified_export_real_service_covers_blocked_partial_success_cancel_and_o
     try:
         answers.append(main.QMessageBox.Yes)
         partial_window.project_export_btn.click()
-        assert "partial export" in questions[-1].lower()
-        assert destination.exists()
-        exported = ezdxf.readfile(destination)
-        assert len(exported.modelspace().query("LWPOLYLINE")) == 1
-        assert len(exported.modelspace().query("POINT")) == 0
-        assert not exported.modelspace().query("INSERT")
+        assert errors and "routing/sizing" in errors[-1]
+        assert not destination.exists()
         assert workflows[-1].readiness.state.value == "ready_with_warnings"
         assert prepare_calls[-1]["cad_drawings"] == ()
         assert prepare_calls[-1]["verified_placements"] == ()
@@ -426,10 +414,8 @@ def test_unified_export_real_service_covers_blocked_partial_success_cancel_and_o
     try:
         answers.append(main.QMessageBox.Yes)
         ready_window.project_export_btn.click()
-        assert selected_path[0].exists()
-        ready_drawing = ezdxf.readfile(selected_path[0])
-        assert len(ready_drawing.modelspace().query("LWPOLYLINE")) == 1
-        assert len(ready_drawing.modelspace()) == 1
+        assert errors and "routing/sizing" in errors[-1]
+        assert not selected_path[0].exists()
         assert workflows[-1].readiness.dxf_export_possible
     finally:
         ready_window._shutdown_accepted = True

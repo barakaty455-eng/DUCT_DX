@@ -33,6 +33,27 @@ class ProjectCadExportBlockedError(RuntimeError):
         )
 
 
+class ProjectCadEngineeringBlockedError(RuntimeError):
+    """Raised when routing, sizing, or final pressure acceptance is incomplete."""
+
+    def __init__(self, routed_result: object):
+        self.routed_result = routed_result
+        diagnostics = tuple(getattr(routed_result, "diagnostics", ()))
+        assessment_notes = tuple(
+            diagnostic
+            for _network_id, assessment in getattr(routed_result, "assessments", ())
+            for diagnostic in getattr(assessment, "diagnostics", ())
+        )
+        details = tuple(dict.fromkeys((*diagnostics, *assessment_notes)))
+        status = (
+            "routing/sizing did not converge"
+            if not getattr(routed_result, "is_complete", False)
+            else "final pressure/fan acceptance is incomplete"
+        )
+        super().__init__(
+            f"Unified CAD engineering export blocked: {status}. "
+            + ("; ".join(details) if details else "No validated final engineering result is available.")
+        )
 @dataclass(frozen=True)
 class ProjectCadExportExecutionResult:
     """Completed local export result with readiness and source traceability."""
@@ -40,6 +61,8 @@ class ProjectCadExportExecutionResult:
     workflow: ProjectCadExportWorkflowResult
     geometry: ProjectCadGeometry
     dxf: ProjectCadDxfWriteResult
+    routed_engineering: object
+    routed_cad_package: object
 
     def __post_init__(self) -> None:
         if not isinstance(self.workflow, ProjectCadExportWorkflowResult):
@@ -48,6 +71,12 @@ class ProjectCadExportExecutionResult:
             raise TypeError("geometry must be a ProjectCadGeometry.")
         if not isinstance(self.dxf, ProjectCadDxfWriteResult):
             raise TypeError("dxf must be a ProjectCadDxfWriteResult.")
+        from duct_design.routing.workflow import ProjectRoutedEngineeringResult
+        from duct_design.routing.cad_package import RoutedCadPackage
+        if not isinstance(self.routed_engineering, ProjectRoutedEngineeringResult):
+            raise TypeError("routed_engineering must be a ProjectRoutedEngineeringResult.")
+        if not isinstance(self.routed_cad_package, RoutedCadPackage):
+            raise TypeError("routed_cad_package must be a RoutedCadPackage.")
         expected_path = self.workflow.result.request.destination_path.expanduser().resolve()
         if self.dxf.path != expected_path:
             raise ValueError("DXF result path does not match the export request.")
@@ -103,13 +132,34 @@ class ProjectCadExportService:
             raise TypeError("workflow must be a ProjectCadExportWorkflowResult.")
         if not workflow.readiness.dxf_export_possible:
             raise ProjectCadExportBlockedError(workflow)
-        geometry = generate_project_cad_geometry(workflow.snapshot)
+        from duct_design.routing.workflow import route_and_size_project
+        from duct_design.routing.cad_package import build_routed_cad_package
+        from integration.project_cad_routing_export import merge_routed_duct_geometry
+
+        routed = route_and_size_project(snapshot=workflow.snapshot)
+        if not routed.is_complete or not routed.is_final_design:
+            raise ProjectCadEngineeringBlockedError(routed)
+        dimension_overrides = {
+            (network_id, segment_id): (width_in, height_in)
+            for network_id, assessment in routed.assessments
+            for segment_id, width_in, height_in in assessment.selected_dimensions_in
+        }
+        package = build_routed_cad_package(
+            routed.routing,
+            workflow.snapshot.networks,
+            segment_dimension_overrides_in=dimension_overrides,
+        )
+        geometry = merge_routed_duct_geometry(
+            generate_project_cad_geometry(workflow.snapshot),
+            package.geometry,
+        )
         dxf = write_project_cad_dxf(geometry, workflow.result.request)
-        return ProjectCadExportExecutionResult(workflow, geometry, dxf)
+        return ProjectCadExportExecutionResult(workflow, geometry, dxf, routed, package)
 
 
 __all__ = [
     "ProjectCadExportBlockedError",
+    "ProjectCadEngineeringBlockedError",
     "ProjectCadExportExecutionResult",
     "ProjectCadExportService",
 ]

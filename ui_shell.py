@@ -1281,7 +1281,8 @@ def input_signature(app):
 def refresh_stale_banner(app):
     """Keep every legacy-result action synchronized with the result signature."""
     table = getattr(app, "table", None)
-    has_results = bool(table is not None and table.rowCount())
+    row_count = getattr(table, "rowCount", None) if table is not None else None
+    has_results = bool(callable(row_count) and row_count())
     sig = getattr(app, "_results_signature", None)
     current = bool(has_results and sig is not None and input_signature(app) == sig)
     stale = bool(has_results and not current)
@@ -1289,7 +1290,11 @@ def refresh_stale_banner(app):
     if banner is not None:
         banner.setVisible(stale)
 
-    selected = table.selectionModel().selectedRows() if table is not None else []
+    selection_model = getattr(table, "selectionModel", None) if table is not None else None
+    selected = (
+        selection_model().selectedRows()
+        if callable(selection_model) else []
+    )
     selected_suitable = bool(selected) and all(
         (table.item(index.row(), 0) is not None
          and table.item(index.row(), 0).text() in {"⭐ BEST MATCH", "SUITABLE"})
@@ -1299,7 +1304,7 @@ def refresh_stale_banner(app):
     any_suitable = bool(table is not None and any(
         table.item(row, 0) is not None
         and table.item(row, 0).text() in {"⭐ BEST MATCH", "SUITABLE"}
-        for row in range(table.rowCount())
+        for row in range(row_count() if callable(row_count) else 0)
     ))
     for name, enabled in (
         ("add_to_cart_btn", current and single_suitable),

@@ -85,4 +85,11 @@ include = [
 exclude = [
   "CADViewer_Enhanced_Final.tests*",
   "CADViewer_Enhanced_Final.screenshots*",
+  "*.__pycache__*",
+  "**.__pycache__",
+  "**.__pycache__.*",
+  "**.__pycache__*",
 ]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["__pycache__/*", "**/__pycache__/*", "*.py[cod]"]
