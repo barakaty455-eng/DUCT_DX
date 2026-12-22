@@ -256,14 +256,16 @@ def p4_room_designer_spec(room_result: dict[str, Any]) -> P4RoomDesignerDiffuser
         or quantity < 1
     ):
         return None
-    catalog_id = str(raw.get("catalog_id") or "unknown")
-    catalog_version = str(raw.get("catalog_version") or "unknown")
+    # The P4 result must retain the exact source catalog identity. "unknown"
+    # placeholders would make unrelated selections look like the same source.
+    catalog_id = str(raw.get("catalog_id") or "").strip()
+    catalog_version = str(raw.get("catalog_version") or "").strip()
     fingerprint_value = str(
         room_result.get("result_fingerprint")
         or raw.get("result_fingerprint")
         or ""
-    )
-    if not fingerprint_value:
+    ).strip()
+    if not catalog_id or not catalog_version or not fingerprint_value:
         return None
     selection_key = (
         f"P4|{catalog_id}|{catalog_version}|{model}|{size}|{quantity}|"

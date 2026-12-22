@@ -2446,8 +2446,10 @@ class RoomDesignerDialog(QDialog):
 
         if self.active_spec is None and self.n_target_provider is not None:
             try:
-                spec = self.n_target_provider(
-                    room_layout_from_cad(self.room.to_dict()))
+                # Resolve through the canonical-aware adapter so P4
+                # selections are matched to this exact room, never a legacy
+                # candidate with a similar rank.
+                spec = self._resolve_n_target_spec()
             except (TypeError, ValueError, RuntimeError) as exc:
                 QMessageBox.warning(
                     self, "Diffuser selection failed",
