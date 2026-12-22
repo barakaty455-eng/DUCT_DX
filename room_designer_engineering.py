@@ -210,6 +210,8 @@ __all__ = [
     "ThrowDecision",
     "resolve_room_designer_throw",
     "room_layout_apply_blockers",
+    "P4RoomDesignerDiffuserSpec",
+    "p4_room_designer_spec",
 ]
 
 
