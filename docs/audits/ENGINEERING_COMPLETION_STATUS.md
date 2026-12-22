@@ -1,37 +1,37 @@
 # Engineering Completion Status
 
-Status: ACTIVE. Do not describe the application as engineering-complete. Multiple workflow segments remain only separately verified.
+Status: ACTIVE. The application is not declared engineering-complete; several downstream engineering and source-evidence gates remain open.
 
 ## Repository checkpoint
 
-- Branch: `audit/phase1-engineering-integration`
-- HEAD: `209905904b9b6d66959a446e1a013fcf74dc6959`
-- Preserve all existing tracked and untracked changes; no commit, push, merge, or PR has been made.
+- Working branch: `audit/phase1-engineering-integration`
+- Base branch: `main` (starting checkpoint `209905904b9b6d66959a446e1a013fcf74dc6959`)
+- Pull request: [#16 — Phase 1 engineering integration and CAD room acceptance](https://github.com/barakaty455-eng/DUCT_DX/pull/16)
+- Merge status: pending fresh Python 3.11 / 3.12 CI.
 
-## Completed in this execution
+## Completed in this branch
 
-- Restored separate manufacturer-verification and per-record automatic-selection gates. Project-owner catalog authorization only supersedes the family release gate. The default Al-Andalosia dataset has 630 pending operating points, zero explicitly verified + per-record approved points, and is therefore enabled but currently yields no production selection.
-- Updated RT08 to use deliberately verified test-only diffuser records for persistence and downstream integration mechanics. Its P4 result survives a separate-process reopen; P6 routing and sizing complete. CAD export correctly blocks at final pressure/fan acceptance because the test fixture lacks typed per-fitting K/geometry/source evidence, return-terminal pressure provenance, and confirmed indoor-unit ESP provenance. No DXF is written.
-- Added request-aware candidate score behavior so unrequested NC and neck metrics cannot affect ranking; deterministic identity tie-break added.
-- Added structured diagnostic decisions with affected fields/operation, severity, warning/block decision, and source provenance. Unknown diagnostics remain fail-closed.
-- Interpolation now rejects mixed pressure/airflow bases and preserves both endpoint IDs, brackets, interpolation fraction, diagnostics, provenance and fingerprint inputs.
-- The catalog compatibility prefilter now respects the exact revision approval scope and blocks mapped airflow/pressure diagnostics.
-- Added runtime integration, stale-result/persistence, fitting/pressure/fan audits, and prioritized gap register.
+- Traced the production Project-to-CAD export path and documented active calculation engines, stale-result boundaries, persistence/reopen behavior, and the remaining pressure/fan/export evidence gaps.
+- Added runtime integration and process-restart coverage for P4 selection, P6 routing/sizing, dependency invalidation, and CAD export readiness.
+- Added request-aware candidate ranking, structured diagnostic decisions and source provenance, interpolation endpoint identity, and pressure/airflow basis compatibility checks.
+- Enabled the exact Al-Andalosia revision `2026-12-21-uploaded-datasheet-bundle` for automatic-selection workflows through explicit project-owner authorization. The authorization is scoped to this exact manufacturer/catalog/revision identity. It does not rewrite source-row verification or approval labels and does not claim manufacturer verification.
+- Kept request-specific engineering gates active: required airflow, requested pressure/acoustic/throw fields, mapped diagnostics, compatible interpolation endpoints, and applicable product constraints.
+- Fixed CAD Room Studio acceptance state and prevented the embedded viewer's direct Open action from bypassing the engineering CAD import adapter. The workspace now requires the top-level Import DXF path, resolved units, a valid selected room, and an idle worker.
+- Added regression tests for the CAD acceptance state, embedded Open restriction, owner-authorized pending catalog rows, and continued pressure-limit rejection.
 
 ## Validation
 
-- Focused selection/pressure/dataset regression: 99 passed; Ruff and diff checks passed.
-- Focused P6/CAD/process-restart command: `QT_QPA_PLATFORM=offscreen python -m pytest -q tests/test_project_cad_export_service.py tests/test_project_cad_routing_export.py tests/test_p4_process_restart_rt08.py` — 30 passed in 21.16s.
-- Python 3.11.9 final retry: `QT_QPA_PLATFORM=offscreen PYTHONFAULTHANDLER=1 PYENV_VERSION=3.11.9 python -X faulthandler -m pytest -q -rs` — 2,184 passed, 5 skipped, 0 failed, exit 0; pytest 167.63s; `/tmp/ductdx_py311_retry.log`; elapsed `/tmp/ductdx_py311_retry.time`. A prior run of the same test tree printed 2,184 passed but then exited 139 after summary; retry with faulthandler completed cleanly. No faulthandler error was emitted.
-- Python 3.12.8: `QT_QPA_PLATFORM=offscreen python -m pytest -q -rs` — 2,184 passed, 5 skipped, 0 failed, exit 0; pytest 177.86s; `/tmp/ductdx_py312_verified.log`; elapsed `/tmp/ductdx_py312_verified.time`.
+- Historical baseline at starting commit `42183b5` (before the current CAD/catalog fixes): Python 3.11.9 — 2,184 passed, 5 skipped; Python 3.12.8 — 2,184 passed, 5 skipped. These results do not validate the current fixes.
+- Current PR CI: pending; do not treat this checkpoint as passing until both Python matrix jobs complete successfully.
 
 ## Verified versus remaining
 
-- Verified: catalog authorization scope and identity gate; pending manufacturer-verification and per-record approval gates remain active; diagnostic request applicability; production Al-Andalosia P4 adapter refuses current pending records; test-fixture P4 result save/reopen; stale report blocking; RT08 P6 routing/sizing from reopened test-fixture state; final pressure/fan export gate blocks with explicit evidence requirements; separate P6/routing/fan/CAD export boundary tests.
-- Partially verified: fitting coefficient provenance/applicability audit; fan pressure acceptance under repository fixtures.
-- Unverified: manufacturer-verified/individually approved Al-Andalosia operating points; their P4 persistence/reopen; accepted final fan pressure state and DXF write/reopen for a real approved-catalog project; independent primary-source reconciliation of every fitting K/geometry pair. Current RT08 uses test-only verified diffuser records and fails closed at final export because typed per-fitting K/geometry/source evidence, terminal pressure provenance, and confirmed equipment ESP are absent.
-- Current skips: five symbol tests require unavailable original scripts. The >24 candidate UI behavior now has a deterministic passing fixture.
+- Verified in the earlier baseline: P4 test-fixture persistence/reopen; P6 routing/sizing from reopened state; stale report blocking; final pressure/fan export gate correctly refuses incomplete evidence; separate P6/routing/fan/CAD export boundary tests.
+- Partially verified: fitting coefficient provenance/applicability and fan pressure acceptance under repository fixtures.
+- Still unverified: production Al-Andalosia selection/save/reopen for a representative approved workflow; accepted final fan pressure state and real-project DXF write/readback; independent primary-source reconciliation of every fitting K/geometry pair; manufacturer confirmation of source-level anomalies.
+- The RT08 audit fixture intentionally uses test-only verified diffuser records and still fails closed at final export when typed per-fitting K/geometry/source evidence, return-terminal pressure provenance, or confirmed indoor-unit ESP is absent.
+- Current known skips in the historical baseline: five symbol tests require unavailable original scripts.
 
-## Exact next action
+## Next engineering work
 
-Next: obtain traceable project-specific fitting geometry/K sources, terminal loss provenance, and equipment ESP evidence; use them in the same save/reopen RT08 workflow to demonstrate accepted pressure/fan state and DXF write/readback. Separately reconcile every shipped fitting coefficient against its primary source.
+Obtain traceable project-specific fitting geometry/K sources, terminal-loss provenance and equipment ESP evidence; use them in the same save/reopen RT08 workflow to demonstrate accepted pressure/fan state and DXF write/readback. Separately reconcile every shipped fitting coefficient against its primary source.

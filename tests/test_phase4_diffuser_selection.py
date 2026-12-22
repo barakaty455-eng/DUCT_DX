@@ -222,8 +222,9 @@ def test_unrequested_nc_does_not_change_deterministic_candidate_ranking():
 
 def test_default_catalog_owner_policy_keeps_engineering_rejections():
     result = DiffuserSelectionService().select(DiffuserSelectionRequest(
-        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
-        equipment_airflow_cfm=995, family="CCD-supply", max_pressure_drop_inwg=0.001,
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=50,
+        equipment_airflow_cfm=995, catalog_id="al_andalosia_air_outlets_2026",
+        family="square_scd1_scd2_supply", max_pressure_drop_inwg=0.001,
     ))
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE

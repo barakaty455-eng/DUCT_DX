@@ -1782,7 +1782,10 @@ class Main(QMainWindow):
             return
         self.statusBar().showMessage(message)
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        for act in (self.a_detect, self.a_open):
+        action_states = {
+            act: act.isEnabled() for act in (self.a_detect, self.a_open)
+        }
+        for act in action_states:
             act.setEnabled(False)
         w = Worker(fn, self)
         self._worker = w
@@ -1795,8 +1798,10 @@ class Main(QMainWindow):
             # finishing QThread and crash the interpreter.
             w.wait()
             QApplication.restoreOverrideCursor()
-            for act in (self.a_detect, self.a_open):
-                act.setEnabled(True)
+            # Restore each action's prior policy state. Embedded CAD Room
+            # Studio intentionally disables direct Open to enforce engineering import.
+            for act, was_enabled in action_states.items():
+                act.setEnabled(was_enabled)
             if self._worker is w:
                 self._worker = None
 

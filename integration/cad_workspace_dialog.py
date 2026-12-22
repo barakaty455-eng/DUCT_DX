@@ -36,11 +36,18 @@ class CADWorkspaceDialog(QDialog):
         self.workspace_result: Optional[CADWorkspaceResult] = None
         self._close_pending = False
         self.adapter = CadViewerAdapter(self)
+        # The embedded viewer's Open action bypasses the engineering import
+        # adapter (CadImport, units, source fingerprint and provenance).
+        # Force this workspace through the explicit Import DXF action above.
+        self.adapter.viewer.a_open.setEnabled(False)
+        self.adapter.viewer.a_open.setToolTip(
+            "Use the Import DXF button above to create the engineering CAD import."
+        )
 
         layout = QVBoxLayout(self)
         self.unit_status = QLabel(
-            "DXF units are resolved from metadata when reliable. If metadata is missing, "
-            "choose the drawing units explicitly before accepting rooms."
+            "Use Import DXF above to create the engineering CAD import. DXF units are "
+            "resolved from metadata when reliable; otherwise choose drawing units explicitly."
         )
         self.unit_status.setWordWrap(True)
         layout.addWidget(self.unit_status)

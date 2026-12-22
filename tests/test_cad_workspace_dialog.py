@@ -25,6 +25,11 @@ def dialog(qapp):
     qapp.processEvents()
 
 
+def test_embedded_viewer_open_is_disabled_to_require_engineering_import(dialog):
+    assert dialog.adapter.viewer.a_open.isEnabled() is False
+    assert "Import DXF" in dialog.adapter.viewer.a_open.toolTip()
+
+
 def test_dialog_result_method_is_not_shadowed(dialog):
     assert dialog.workspace_result is None
     assert callable(dialog.result)
