@@ -236,7 +236,7 @@ def p4_room_designer_spec(room_result: dict[str, Any]) -> P4RoomDesignerDiffuser
     raw = room_result.get("diffuser_result")
     if not isinstance(raw, dict) or str(raw.get("status") or "") != "selected":
         return None
-    if str(room_result.get("dependency_status") or "CURRENT").upper() != "CURRENT":
+    if str(room_result.get("dependency_status") or "").upper() != "CURRENT":
         return None
     family = str(raw.get("family") or "")
     kind = {
