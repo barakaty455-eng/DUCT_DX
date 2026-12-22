@@ -8759,6 +8759,28 @@ class App(QMainWindow):
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
         def selected_diffuser(room_layout):
+            # A P4 result is authoritative for its canonical room. Never fall
+            # back to a similarly ranked legacy candidate when P4 is active.
+            if selection.get("calculation_source") == "P4":
+                from room_designer_engineering import p4_room_designer_spec
+
+                room_data = item.get("cad_room_data") or {}
+                canonical_id = str(
+                    item.get("canonical_room_id")
+                    or room_data.get("canonical_room_id")
+                    or ""
+                ).strip()
+                p4_rows = selection.get("p4_room_results") or []
+                matches = [
+                    row for row in p4_rows
+                    if isinstance(row, dict)
+                    and str(row.get("project_room_id") or "") == canonical_id
+                    and str(row.get("system_id") or "") == sys_name
+                ]
+                if not canonical_id or len(matches) != 1:
+                    return None
+                return p4_room_designer_spec(matches[0])
+
             if cfm <= 0 or max_dp is None:
                 return None
             options = rank_options(
