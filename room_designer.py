@@ -1860,6 +1860,7 @@ class RoomDesignerDialog(QDialog):
                  min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
                  system_id: str | None = None,
                  project_room_id: str | None = None,
+                 on_geometry_changed: Callable | None = None,
                  allow_demo_room: bool = False):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
@@ -1869,6 +1870,7 @@ class RoomDesignerDialog(QDialog):
         self.system_id = str(system_id or "")
         self.project_room_id = str(
             project_room_id or (room_data or {}).get("canonical_room_id") or "")
+        self.on_geometry_changed = on_geometry_changed
         self.n_target = n_target
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
@@ -2033,7 +2035,8 @@ class RoomDesignerDialog(QDialog):
             **dict(decision.metadata),
         }
         from diffuser_calculator import option_key
-        self.active_option_key = option_key(spec)
+        self.active_option_key = str(
+            getattr(spec, "selection_key", "") or option_key(spec))
         self.active_throw_basis = str(
             decision.metadata.get("method") or decision.status
         )
@@ -2100,6 +2103,33 @@ class RoomDesignerDialog(QDialog):
                     self.room.geometry_revision or 0) + 1
                 self._mark_canonical_placements_stale(
                     f"Canonical room geometry changed to revision {self.room.geometry_revision}.")
+                screening = dict(self.room.air_distribution_screening or {})
+                screening["stale"] = True
+                screening["stale_reason"] = (
+                    f"Room geometry changed to revision {self.room.geometry_revision}; "
+                    "revalidate diffuser throw and spatial coverage.")
+                self.room.air_distribution_screening = screening
+                self.room.layout_stale = True
+                self.layout_stale = True
+                if self.on_geometry_changed is not None:
+                    try:
+                        canonical = self.on_geometry_changed(
+                            tuple(self.room.geometry.vertices),
+                            float(self.room.height),
+                        )
+                        if canonical is not None:
+                            if canonical.project_room_id != self.room.canonical_room_id:
+                                raise ValueError(
+                                    "Live geometry sync returned a different canonical room.")
+                            self.room.geometry_revision = int(canonical.geometry_revision)
+                    except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+                        self.room.layout_stale = True
+                        self.layout_stale = True
+                        self.layout_validation_errors = list(dict.fromkeys(
+                            [*self.layout_validation_errors,
+                             f"Live canonical geometry sync failed: {exc}"]))
+                        self.room.layout_validation_errors = list(
+                            self.layout_validation_errors)
             self._last_geometry_signature = signature
 
     def build_ui(self):
