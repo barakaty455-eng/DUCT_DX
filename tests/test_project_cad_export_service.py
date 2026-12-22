@@ -76,6 +76,7 @@ def test_service_captures_saved_p4_inputs_in_immutable_export_context(tmp_path, 
     from duct_design.orchestrator import FanBoundaryInput, to_primitive
 
     room_service, relationships = _sources()
+    saved_options = DuctDesignOptions(max_velocity_fpm=725.0)
     p4_state = {
         "networks": {
             "SUP-1": {
@@ -101,7 +102,7 @@ def test_service_captures_saved_p4_inputs_in_immutable_export_context(tmp_path, 
                     "result_fingerprint": "saved-p4-result",
                     "provenance": {
                         "calculation_inputs": {
-                            "options": to_primitive(DuctDesignOptions()),
+                            "options": to_primitive(saved_options),
                             "fittings": [],
                             "fan_boundary": to_primitive(FanBoundaryInput()),
                         },
@@ -125,6 +126,23 @@ def test_service_captures_saved_p4_inputs_in_immutable_export_context(tmp_path, 
     assert saved.result_fingerprint == "saved-p4-result"
     assert saved.system_id == "SYS-1"
     assert saved.fittings == ()
+    assert saved.options == saved_options
+
+    captured_route_options = []
+
+    class StopBeforeRouting(RuntimeError):
+        pass
+
+    def capture_options(**kwargs):
+        captured_route_options.append(kwargs["design_options"])
+        raise StopBeforeRouting("test stops before route execution")
+
+    monkeypatch.setattr(
+        "duct_design.routing.workflow.route_and_size_project", capture_options,
+    )
+    with pytest.raises(StopBeforeRouting):
+        ProjectCadExportService().export(workflow)
+    assert captured_route_options == [{"SUP-1": saved_options}]
 
     from copy import deepcopy
 

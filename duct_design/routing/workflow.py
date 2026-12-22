@@ -56,7 +56,7 @@ def route_and_size_project(
     snapshot: ProjectCadExportSnapshot,
     obstacles: tuple[RouteObstacle, ...] = (),
     routing_options: RoutingOptions = RoutingOptions(),
-    design_options: DuctDesignOptions = DuctDesignOptions(),
+    design_options: DuctDesignOptions | Mapping[str, DuctDesignOptions] = DuctDesignOptions(),
     fitting_loss_selections: Mapping[str, Mapping[str, tuple[float, str, str]]] | None = None,
     max_iterations: int = 4,
 ) -> ProjectRoutedEngineeringResult:
@@ -78,8 +78,25 @@ def route_and_size_project(
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
     if isinstance(max_iterations, bool) or not isinstance(max_iterations, int) or max_iterations < 1:
         raise ValueError("max_iterations must be a positive integer.")
-    if not isinstance(design_options, DuctDesignOptions):
-        raise TypeError("design_options must be a DuctDesignOptions instance.")
+    if isinstance(design_options, Mapping):
+        expected_network_ids = {item.network_id for item in snapshot.networks}
+        if set(design_options) != expected_network_ids:
+            raise ValueError(
+                "Per-network design_options must match the export network identities exactly."
+            )
+        if any(not isinstance(item, DuctDesignOptions) for item in design_options.values()):
+            raise TypeError(
+                "Per-network design_options values must be DuctDesignOptions instances."
+            )
+        options_by_network = dict(design_options)
+    elif isinstance(design_options, DuctDesignOptions):
+        options_by_network = {
+            item.network_id: design_options for item in snapshot.networks
+        }
+    else:
+        raise TypeError(
+            "design_options must be a DuctDesignOptions instance or a network-ID mapping."
+        )
     if fitting_loss_selections is not None:
         if not isinstance(fitting_loss_selections, Mapping):
             raise TypeError("fitting_loss_selections must map network IDs to segment evidence mappings.")
@@ -112,7 +129,7 @@ def route_and_size_project(
                 snapshot=snapshot,
                 network=network,
                 routed=routed,
-                options=design_options,
+                options=options_by_network[network.network_id],
                 fitting_loss_selections=(
                     fitting_loss_selections.get(network.network_id)
                     if fitting_loss_selections is not None else None

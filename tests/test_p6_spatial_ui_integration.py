@@ -365,3 +365,56 @@ def test_cad_page_runs_round_route_resize_and_clearance_workflow():
 
     page.close()
     app.processEvents()
+
+
+def test_project_route_resize_uses_network_specific_saved_design_options(monkeypatch):
+    from duct_design.engine import DuctDesignOptions
+    from duct_design.routing.engineering import RoutedEngineeringAssessment
+    from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
+    from duct_design.routing.spatial_router import RoutedSegment
+    from duct_design.routing import workflow as workflow_module
+
+    snapshot = _snapshot()
+    route = RoutedSegment("SEG-1", ((0.0, 0.0), (10.0, 0.0)), 10.0, 0, 0.1)
+    routed = ProjectRoutingResult((
+        RoutedNetwork(
+            "SUP-1", "SUPPLY", (route,), (),
+            expected_source_segment_ids=("SEG-1",),
+        ),
+    ))
+    monkeypatch.setattr(
+        workflow_module, "route_project_snapshot", lambda **_kwargs: routed,
+    )
+    received_options = []
+    assessment = RoutedEngineeringAssessment(
+        network_result=None,
+        critical_path=None,
+        route_lengths_ft=(),
+        diagnostics=("test assessment stops before sizing",),
+    )
+    monkeypatch.setattr(
+        workflow_module,
+        "assess_routed_network_engineering",
+        lambda **kwargs: received_options.append(kwargs["options"]) or assessment,
+    )
+    saved_options = DuctDesignOptions(max_velocity_fpm=725.0)
+
+    result = workflow_module.route_and_size_project(
+        snapshot=snapshot,
+        design_options={"SUP-1": saved_options},
+    )
+
+    assert received_options == [saved_options]
+    assert result.iterations == 1
+    assert not result.is_complete
+
+
+def test_project_route_resize_rejects_incomplete_per_network_options():
+    from duct_design.engine import DuctDesignOptions
+    from duct_design.routing.workflow import route_and_size_project
+
+    with pytest.raises(ValueError, match="match the export network identities exactly"):
+        route_and_size_project(
+            snapshot=_snapshot(),
+            design_options={"OTHER-NETWORK": DuctDesignOptions()},
+        )

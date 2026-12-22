@@ -200,7 +200,15 @@ class ProjectCadExportService:
         from duct_design.routing.cad_package import build_routed_cad_package
         from integration.project_cad_routing_export import merge_routed_duct_geometry
 
-        routed = route_and_size_project(snapshot=workflow.snapshot)
+        design_options_by_network = {
+            item.network_id: item.options
+            for item in workflow.engineering_context.network_inputs
+            if item.options is not None
+        }
+        routed = route_and_size_project(
+            snapshot=workflow.snapshot,
+            design_options=design_options_by_network,
+        )
         if not routed.is_complete or not routed.is_final_design:
             raise ProjectCadEngineeringBlockedError(routed, workflow=workflow)
         dimension_overrides = {
