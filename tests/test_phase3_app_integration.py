@@ -130,6 +130,113 @@ def test_ui_workflow_confirms_and_persists_selection(qapp, tmp_path):
         window.close()
 
 
+def test_cad_room_studio_survives_real_app_save_close_and_reopen(qapp, tmp_path):
+    import main
+    from integration.project_room_service import RoomCandidate
+    from room_designer import (
+        DiffuserPlacement,
+        IndoorUnitPlacement,
+        Opening,
+        OutdoorUnitPlacement,
+        Room,
+        Wall,
+    )
+
+    window = _window_with_room(_room(name="G01"))
+    room_id = None
+    reopened = None
+    try:
+        candidate = RoomCandidate(
+            candidate_id="cad-room-app-e2e",
+            name="G01 Conference",
+            exterior_polygon_m=((0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0)),
+            source="CADViewer",
+            source_drawing="app-e2e.dxf",
+            source_identifiers={"handle": "A100"},
+            source_layers=("A-WALL",),
+            ceiling_height_m=3.2,
+        )
+        canonical = window.project_room_service.accept("G01", (candidate,)).accepted[0]
+        room_id = canonical.project_room_id
+        room = Room(
+            name=canonical.name,
+            canonical_room_id=room_id,
+            system_id="G01",
+            geometry_revision=canonical.geometry_revision,
+            height=3.2,
+            walls=[
+                Wall(6.0, 0.0, wall_id="wall-east"),
+                Wall(4.0, 90.0, wall_id="wall-north"),
+                Wall(6.0, 180.0, wall_id="wall-west"),
+                Wall(4.0, 270.0, wall_id="wall-south"),
+            ],
+            openings=[
+                Opening("DOOR", 0, 1.0, opening_id="door-1", wall_id="wall-east"),
+                Opening(
+                    "WINDOW", 1, 1.0, width=1.2, height=1.3,
+                    sill_height=0.9, opening_id="window-1", wall_id="wall-north",
+                ),
+            ],
+            diffusers=[DiffuserPlacement(
+                "D1", 2.0, 2.0, id="diffuser-1",
+                canonical_room_id=room_id,
+                geometry_revision=canonical.geometry_revision,
+                throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+                diffuser_option_key="P4|catalog-a|1|CCD-12",
+                diffuser_operating_point_signature="P4|catalog-a|1|CCD-12|CFM=450",
+            )],
+            indoor_units=[IndoorUnitPlacement(
+                3.0, 2.0, 0.0, indoor_unit_id="indoor-1")],
+            outdoor_units=[OutdoorUnitPlacement(
+                40.0, 25.0, system_id="G01",
+                project_room_id=room_id, component_id="outdoor-1")],
+        )
+        window.cart["G01"] = {
+            "canonical_room_id": room_id,
+            "cad_room_data": room.to_dict(),
+            "diffuser_selection": {
+                "calculation_source": "P4",
+                "selected_option_key": "P4|catalog-a|1|CCD-12",
+                "selected_operating_point_signature": "P4|catalog-a|1|CCD-12|CFM=450",
+                "positions_m": [(2.0, 2.0)],
+            },
+        }
+        project_path = tmp_path / "cad-studio-full-e2e.ductdx"
+        window._mark_project_dirty()
+        assert window.save_project(str(project_path)) is True
+    finally:
+        window.close()
+        qapp.processEvents()
+
+    reopened = main.App()
+    try:
+        assert reopened.open_project(str(project_path)) is True
+        assert reopened.project_room_service.find_room(room_id) is not None
+        restored_data = reopened.cart["G01"]["cad_room_data"]
+        restored = Room.from_dict(restored_data)
+        assert restored.canonical_room_id == room_id
+        assert restored.system_id == "G01"
+        assert [wall.wall_id for wall in restored.walls] == [
+            "wall-east", "wall-north", "wall-west", "wall-south"]
+        assert [opening.opening_id for opening in restored.openings] == [
+            "door-1", "window-1"]
+        assert [opening.wall_id for opening in restored.openings] == [
+            "wall-east", "wall-north"]
+        assert restored.diffusers[0].id == "diffuser-1"
+        assert restored.indoor_units[0].indoor_unit_id == "indoor-1"
+        assert restored.outdoor_units[0].component_id == "outdoor-1"
+        assert restored.outdoor_units[0].project_room_id == room_id
+        assert restored.outdoor_units[0].system_id == "G01"
+        selection = reopened.cart["G01"]["diffuser_selection"]
+        assert selection["selected_option_key"] == "P4|catalog-a|1|CCD-12"
+        assert selection["selected_operating_point_signature"] == (
+            "P4|catalog-a|1|CCD-12|CFM=450")
+    finally:
+        if reopened is not None:
+            reopened.close()
+            qapp.processEvents()
+
+
 def test_reopened_selection_is_flagged_when_requirement_changes(qapp, tmp_path):
     window = _window_with_room()
     try:
