@@ -58,6 +58,8 @@ def test_service_blocks_export_without_routed_engineering(tmp_path):
     routing_workflow.route_and_size_project = trace_route
     assert workflow.readiness.dxf_export_possible
     assert workflow.readiness.full_spatial_coverage
+    assert workflow.engineering_context is not None
+    assert workflow.engineering_context.network_inputs == ()
     try:
         with pytest.raises(ProjectCadEngineeringBlockedError, match="routing/sizing"):
             service.export(workflow)
@@ -67,6 +69,62 @@ def test_service_blocks_export_without_routed_engineering(tmp_path):
     assert not request.destination_path.exists()
     assert room_service.to_dict() == room_before
     assert relationships.to_dict() == relationships_before
+
+
+def test_service_captures_saved_p4_inputs_in_immutable_export_context(tmp_path):
+    from duct_design.engine import DuctDesignOptions
+    from duct_design.orchestrator import FanBoundaryInput, to_primitive
+
+    room_service, relationships = _sources()
+    p4_state = {
+        "networks": {
+            "SUP-1": {
+                "system_id": "SYS-1",
+                "network": {
+                    "network_id": "SUP-1",
+                    "network_type": "SUPPLY",
+                    "source_node_id": "N0",
+                    "nodes": [
+                        {"node_id": "N0", "node_type": "SOURCE"},
+                        {"node_id": "N1", "node_type": "TERMINAL"},
+                    ],
+                    "segments": [{
+                        "segment_id": "S1", "start_node_id": "N0",
+                        "end_node_id": "N1", "length_ft": 10.0,
+                        "airflow_cfm": 500.0, "width_in": 12.0, "height_in": 8.0,
+                    }],
+                    "terminals": [],
+                },
+                "result_snapshot": {
+                    "dependency_status": "CURRENT",
+                    "input_fingerprint": "saved-p4-input",
+                    "result_fingerprint": "saved-p4-result",
+                    "provenance": {
+                        "calculation_inputs": {
+                            "options": to_primitive(DuctDesignOptions()),
+                            "fittings": [],
+                            "fan_boundary": to_primitive(FanBoundaryInput()),
+                        },
+                    },
+                },
+            },
+        },
+    }
+
+    workflow = ProjectCadExportService().prepare(
+        ProjectCadExportRequest(tmp_path / "context.dxf", project_key="PROJECT-1"),
+        project_room_service=room_service,
+        project_relationships=relationships,
+        p4_state=p4_state,
+    )
+
+    saved = workflow.engineering_context.network("SUP-1")
+    assert saved is not None
+    assert saved.calculation_inputs_current
+    assert saved.input_fingerprint == "saved-p4-input"
+    assert saved.result_fingerprint == "saved-p4-result"
+    assert saved.system_id == "SYS-1"
+    assert saved.fittings == ()
 
 
 def test_service_blocks_partial_export_when_p4_network_has_no_spatial_route(tmp_path):
