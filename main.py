@@ -8693,10 +8693,72 @@ class App(QMainWindow):
         )
         dialog.exec()
         if self.project_room_service.to_dict() != before:
+            self._sync_project_room_approval_dependencies()
             self._mark_project_dirty()
             self._p3_refresh_systems()
             self._p3_load_requirement()
             self._render_project_rooms()
+
+    def _sync_project_room_approval_dependencies(self):
+        """Synchronize the project-wide geometry/approval nodes from canonical rooms.
+
+        RoomRegistryDialog persists room-local approval evidence. CAD export
+        also consumes the project-wide dependency graph, so copy only fully
+        validated canonical room evidence into that graph after room review.
+        """
+        rooms = self.project_room_service.list_all_rooms()
+        if not rooms:
+            return self._unified_dependencies
+        geometry_value = [
+            {
+                "project_room_id": room.project_room_id,
+                "system_id": room.system_id,
+                "geometry_revision": room.geometry_revision,
+                "exterior_polygon_m": room.exterior_polygon_m,
+                "interior_holes_m": room.interior_holes_m,
+            }
+            for room in rooms
+        ]
+        graph = graph_for_persistence(self._unified_dependencies)
+        geometry_revision = int(graph["geometry"].get("revision", 0)) + 1
+        graph = mark_current(
+            graph, "geometry", revision=geometry_revision,
+            input_value=geometry_value, result_value=geometry_value,
+        )
+        hap = graph["hap"]
+        approved_rooms = []
+        for room in rooms:
+            record = self.project_room_service.relationship(room.project_room_id)
+            mapping = (record.get("source_mappings") or {}).get("hap")
+            engineering = record.get("engineering")
+            if (
+                record.get("approval", {}).get("state") != "APPROVED"
+                or record.get("stale_reasons")
+                or room.validation_status not in {"valid", "passed"}
+                or not isinstance(mapping, dict)
+                or mapping.get("status") != "confirmed"
+                or mapping.get("source_system_id", room.system_id) != room.system_id
+                or not isinstance(engineering, dict)
+                or engineering.get("validation_status") != "passed"
+                or hap.get("status") != "CURRENT"
+            ):
+                self._unified_dependencies = graph
+                return graph
+            approved_rooms.append({
+                "project_room_id": room.project_room_id,
+                "approval": record.get("approval"),
+                "mapping": mapping,
+                "engineering_revision": record.get("engineering_revision"),
+                "geometry_revision": room.geometry_revision,
+            })
+        approval_revision = int(graph["approval"].get("revision", 0)) + 1
+        graph = mark_current(
+            graph, "approval", revision=approval_revision,
+            input_value=approved_rooms, result_value={"state": "APPROVED"},
+            upstream={"geometry": geometry_revision, "hap": int(hap.get("revision", 0))},
+        )
+        self._unified_dependencies = graph
+        return graph
 
     def _render_project_rooms(self):
         """Render session-only CAD rooms without changing diffuser state."""

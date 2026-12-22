@@ -33,8 +33,8 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 
 ## Square transcription status
 
-The 540 Square rows are owner source-value reviewed, but not supplier-certified and not approved for automatic selection. The page-level anomalies above remain verbatim and are blocked from being treated as clean monotonic curves until reviewed.
+The 540 Square rows are owner source-value reviewed, but not supplier-certified. The page-level anomalies above remain verbatim and are blocked from being treated as clean monotonic curves until reviewed. Revision `2026-12-21-uploaded-datasheet-bundle` is authorized by the project owner for automatic-selection workflows; that catalog-level authorization does not verify a product operating point or release an individual record.
 
 ## Automatic selection
 
-All 630 2026 operating points remain disabled for automatic selection. The legacy tables remain available as regression baselines; the new source rows remain separate and review-only.
+The approved revision is enabled in the registry, but none of its 630 operating points is currently eligible for production automatic selection: 331 have `visually_transcribed_pending_supplier_confirmation`, 299 have `transcribed_pending_review`, and zero records have both an explicitly verified status and `automatic_selection_approved: true`. The runtime must preserve this distinction and reject these pending rows. Legacy tables remain regression baselines; test-only approved records must not be used by application code.

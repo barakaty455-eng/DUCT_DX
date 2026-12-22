@@ -2787,6 +2787,24 @@ def build_project_cad_export_snapshot(
         raw_terminals = network.get("terminals", ())
         if not all(isinstance(value, (list, tuple)) for value in (raw_nodes, raw_segments, raw_terminals)):
             raise TypeError(f"p4_state.networks[{network_id!r}] topology collections must be arrays.")
+        calculated_dimensions: dict[str, Mapping[str, object]] = {}
+        calculated_network = result.get("network_result")
+        if result.get("dependency_status") == "CURRENT" and isinstance(calculated_network, Mapping):
+            calculated_segments = calculated_network.get("segments", ())
+            if isinstance(calculated_segments, (list, tuple)):
+                for item in calculated_segments:
+                    if not isinstance(item, Mapping) or not isinstance(item.get("segment_id"), str):
+                        continue
+                    sizing = item.get("sizing_result")
+                    sizing = sizing if isinstance(sizing, Mapping) else {}
+                    calculated_dimensions[item["segment_id"]] = {
+                        "width_in": item.get("width_in") if item.get("width_in") is not None
+                        else sizing.get("width_in"),
+                        "height_in": item.get("height_in") if item.get("height_in") is not None
+                        else sizing.get("height_in"),
+                        "diameter_in": item.get("diameter_in") if item.get("diameter_in") is not None
+                        else sizing.get("diameter_in"),
+                    }
         nodes: list[DuctNodeSnapshot] = []
         for node in raw_nodes:
             if not isinstance(node, Mapping):
@@ -2835,6 +2853,7 @@ def build_project_cad_export_snapshot(
             if not isinstance(segment, Mapping):
                 raise TypeError("network segments must be mappings.")
             segment_id = _require_text(segment.get("segment_id"), "segment.segment_id")
+            calculated_segment = calculated_dimensions.get(segment_id, {})
             segment_relations = [
                 rel for rel in relationship_sources
                 if _enum_text(rel.relationship_type, "relationship_type") == "cad_segment_network"
@@ -2863,11 +2882,23 @@ def build_project_cad_export_snapshot(
                 end_node_id=_require_text(segment.get("end_node_id"), "segment.end_node_id"),
                 length_ft=_finite_float(segment.get("length_ft"), "segment.length_ft"),
                 airflow_cfm=_optional_finite_float(segment.get("airflow_cfm"), "segment.airflow_cfm"),
-                width_in=_optional_finite_float(segment.get("width_in"), "segment.width_in"),
-                height_in=_optional_finite_float(segment.get("height_in"), "segment.height_in"),
+                width_in=_optional_finite_float(
+                    segment.get("width_in") if segment.get("width_in") is not None
+                    else calculated_segment.get("width_in"),
+                    "segment.width_in",
+                ),
+                height_in=_optional_finite_float(
+                    segment.get("height_in") if segment.get("height_in") is not None
+                    else calculated_segment.get("height_in"),
+                    "segment.height_in",
+                ),
                 fitting_k=_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
                 duct_shape=_require_text(segment.get("duct_shape") or "RECTANGULAR", "segment.duct_shape"),
-                diameter_in=_optional_finite_float(segment.get("diameter_in"), "segment.diameter_in"),
+                diameter_in=_optional_finite_float(
+                    segment.get("diameter_in") if segment.get("diameter_in") is not None
+                    else calculated_segment.get("diameter_in"),
+                    "segment.diameter_in",
+                ),
                 cad_ref=segment_ref,
                 geometry_availability=(
                     DataAvailability.AVAILABLE
@@ -2948,10 +2979,33 @@ def build_project_cad_export_snapshot(
                     f"relationship:{matched_relation.relationship_id}"
                 )
                 if key in terminal_records:
+                    p4_mappings = result.get("terminal_mappings", ())
+                    if not isinstance(p4_mappings, (list, tuple)):
+                        p4_mappings = ()
+                    exact_p4_mappings = [
+                        item for item in p4_mappings
+                        if isinstance(item, Mapping)
+                        and item.get("terminal_id") == terminal_id
+                        and item.get("air_terminal_id") == matched_relation.air_terminal_id
+                        and item.get("project_room_id") == matched_relation.room_id
+                        and item.get("node_id") == terminal.get("node_id")
+                    ]
+                    terminal_is_current = (
+                        result.get("dependency_status") == "CURRENT"
+                        and len(exact_p4_mappings) == 1
+                        and isinstance(result.get("input_fingerprint"), str)
+                        and bool(result.get("input_fingerprint"))
+                        and isinstance(result.get("result_fingerprint"), str)
+                        and bool(result.get("result_fingerprint"))
+                    )
                     terminal_records[key].update({
                         "terminal_id": terminal_id,
                         "network_id": network_id,
                         "node_id": terminal.get("node_id"),
+                        "dependency_status": "CURRENT" if terminal_is_current else result.get(
+                            "dependency_status", "NOT_CHECKED"),
+                        "input_fingerprint": result.get("input_fingerprint") if terminal_is_current else None,
+                        "result_fingerprint": result.get("result_fingerprint") if terminal_is_current else None,
                         "airflow_cfm": _optional_finite_float(
                             terminal.get("required_airflow_cfm"), "terminal.required_airflow_cfm"
                         ),
@@ -3204,7 +3258,13 @@ def build_project_cad_export_snapshot(
             else source_metadata.get("schema_version")
         ),
         units=units,
-        dependency_status=_dependency_status(unified_dependencies),
+        # A report is a downstream sibling artifact, not an input to CAD
+        # geometry or P6 route/sizing. Its stale state must block report export
+        # without falsely declaring current engineering inputs stale here.
+        dependency_status=_dependency_status({
+            kind: record for kind, record in (unified_dependencies or {}).items()
+            if kind != "report"
+        }),
         rooms=tuple(room_snapshots),
         equipment=tuple(sorted(
             equipment_snapshots,

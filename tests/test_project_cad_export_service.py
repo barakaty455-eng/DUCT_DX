@@ -71,6 +71,29 @@ def test_service_blocks_export_without_routed_engineering(tmp_path):
     assert relationships.to_dict() == relationships_before
 
 
+def test_stale_report_sibling_does_not_mark_cad_engineering_snapshot_stale(tmp_path):
+    from integration.dependency_invalidation import default_dependency_graph, mark_current
+
+    room_service, relationships = _sources()
+    graph = default_dependency_graph()
+    for kind in graph:
+        graph = mark_current(
+            graph, kind, revision=1,
+            input_value={"kind": kind, "input": 1},
+            result_value={"kind": kind, "result": 1},
+        )
+    graph["report"]["status"] = "STALE"
+    workflow = ProjectCadExportService().prepare(
+        ProjectCadExportRequest(tmp_path / "report-sibling-stale.dxf", project_key="PROJECT-1"),
+        project_room_service=room_service,
+        project_relationships=relationships,
+        unified_dependencies=graph,
+    )
+    assert workflow.snapshot.dependency_status == "CURRENT"
+
+
+
+
 def test_service_captures_saved_p4_inputs_in_immutable_export_context(tmp_path, monkeypatch):
     from duct_design.engine import DuctDesignOptions
     from duct_design.orchestrator import FanBoundaryInput, to_primitive

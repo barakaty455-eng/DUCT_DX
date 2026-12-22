@@ -9,8 +9,15 @@
     "size_bytes": 52552430,
     "pdf_count": 34
   },
-  "revision_status": "uploaded_bundle_revision_unconfirmed_by_manufacturer",
-  "automatic_selection_enabled": false,
+  "revision_status": "approved_for_automatic_selection",
+  "automatic_selection_enabled": true,
+  "project_owner_authorization": {
+    "approved": true,
+    "approval_scope": "catalog_revision_automatic_selection",
+    "authorization_basis": "explicit_project_owner_confirmation",
+    "manufacturer_verified": false,
+    "rationale": "Project owner explicitly confirmed this uploaded catalog revision for automatic-selection workflows; this does not constitute manufacturer verification or product-level engineering approval."
+  },
   "notes": [
     "Inventory generated from the user-provided 2026-12-21 ZIP archive.",
     "Most PDFs are image-only scans; a missing PDF text layer does not mean the page is blank.",
@@ -18,7 +25,7 @@
     "Each transcribed point must preserve PDF filename, SHA-256, PDF page, printed page, table ID, row ID, source units and raw source text.",
     "Keep An, AK and Aeff separate; keep NC, LwA and sound power dB(A) separate; keep static, total and pressure-loss values separate.",
     "Legacy diffuser tables remain untouched for regression comparison.",
-    "PDF pages 10–14 (printed pages 8–12): 207 additional SCD1/SCD2 supply operating points added from the user-provided multi-pass audited transcription. Every new row remains transcribed_pending_review; automatic selection remains disabled. The page transcription was supplied in chat; no independent PDF byte re-hash was performed in this change.",
+    "PDF pages 10–14 (printed pages 8–12): 207 additional SCD1/SCD2 supply operating points added from the user-provided multi-pass audited transcription. Every new row retains its original transcribed_pending_review status; catalog-level owner authorization does not promote individual fields to manufacturer-verified. The page transcription was supplied in chat; no independent PDF byte re-hash was performed in this change.",
     "The 90-point Round Ceiling Diffuser supply table is transcribed from the exact archive member '02  ROUND CEILLING DIFFUSER.pdf' (SHA-256 fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4), PDF page 8 / printed page 6. The source PDF bytes were extracted from the user-provided archive and the page image was visually inspected.",
     "Four existing repository values in the 90-point round_ccd_supply table were corrected to match the printed source page: 8-inch/1400-FPM NC 48→47; 14-inch/1200-FPM Throw 19-26→19-27; 18-inch/1200-FPM NC 52→51; 24-inch/1000-FPM airflow 3150→3130 CFM. The previous repository values are documented in the audit; no new duplicate family was created.",
     "The user-reported alternate filename round_diffuser.pdf and SHA-256 3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749 are retained as an alias fingerprint, but that digest was not independently matched to the archive bytes. All operating-point provenance points to the verified archive member and its SHA-256.",

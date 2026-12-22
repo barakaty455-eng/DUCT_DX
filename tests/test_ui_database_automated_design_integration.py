@@ -174,7 +174,7 @@ def test_project_network_workspace_receives_canonical_p4_state(qapp):
         page.close()
 
 
-def test_packaged_al_andalosia_catalog_stays_out_of_automatic_selection():
+def test_packaged_al_andalosia_catalog_owner_authorization_is_enabled():
     """Catalog presence/validity must not silently grant selection approval."""
     from catalog.al_andalosia_2026 import (
         load_packaged_catalog,
@@ -184,5 +184,5 @@ def test_packaged_al_andalosia_catalog_stays_out_of_automatic_selection():
 
     dataset, manifest = load_packaged_catalog()
     assert validate_dataset(dataset, manifest) == []
-    assert dataset.get("automatic_selection_approved") is False
+    assert dataset.get("automatic_selection_approved") is True
     assert selection_eligible_points(dataset) == []

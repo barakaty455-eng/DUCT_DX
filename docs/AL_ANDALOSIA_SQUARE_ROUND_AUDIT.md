@@ -55,5 +55,5 @@ The user-reported alias `round_diffuser.pdf` / SHA-256 `3cb402a1b9c7cf8405ef7d78
 
 - The Review UI displays all 630 source records, including raw An, AK, Vn, CFM, Pv, Pt, Throw, NC and PDF/table/row provenance.
 - The selection service receives neck velocity, An, AK, velocity pressure, airflow basis, total pressure, raw acoustic/throw labels and source identifiers.
-- The 2026 catalog remains disabled; all 90 Round CCD points are pending review and all Square points remain unapproved for automatic selection.
-- Explicit catalog ID requests cannot bypass the disabled registry state, per-point verification, or family approval gates.
+- The exact 2026 catalog revision is enabled by explicit project-owner authorization. This does not alter per-record `verification_status`, `automatic_selection_approved`, or `family_engine_approved` values.
+- All 630 current records remain pending and none has both an explicitly verified status and per-record automatic-selection approval. Production requests must reject them until those record-level gates and relevant engineering constraints are satisfied; an explicit catalog ID cannot bypass those gates.

@@ -6,7 +6,7 @@ def test_review_surface_exposes_all_source_records_and_exact_provenance():
 
     assert metadata["record_count"] == 630
     assert metadata["catalog_id"] == "al_andalosia_air_outlets_2026"
-    assert metadata["automatic_selection_approved"] is False
+    assert metadata["automatic_selection_approved"] is True
     assert metadata["source_data_user_reviewed"] is False
     assert metadata["source_data_user_reviewed_record_count"] == 540
     assert metadata["source_data_review_pending_families"] == ["round_ccd_supply"]
@@ -41,7 +41,7 @@ def test_round_ccd_rows_match_source_corrections_and_remain_pending():
     round_rows = [row for row in rows if row["family"] == "round_ccd_supply"]
     assert len(round_rows) == 90
     assert all(row["owner_review_status"] == "PENDING_OWNER_REVIEW" for row in round_rows)
-    assert metadata["automatic_selection_approved"] is False
+    assert metadata["automatic_selection_approved"] is True
     assert len(metadata["source_definition_warnings"]) == 2
     assert any("700 -600" in note and "1600-1100" in note for note in metadata["source_definition_warnings"])
     assert any("200 FPM" in note and "50 FPM" in note for note in metadata["source_definition_warnings"])
@@ -66,7 +66,7 @@ def test_engineering_diagnostics_are_visible_but_separate_from_source_values():
     assert row["pressure"] == "0.036"
     assert "0.137" in row["engineering_diagnostics"]
     assert "HIGH (95%)" in row["engineering_diagnostics"]
-    assert metadata["automatic_selection_approved"] is False
+    assert metadata["automatic_selection_approved"] is True
 
 
 def test_diffuser_workspace_review_action_opens_read_only_catalog_dialog(monkeypatch):
@@ -98,4 +98,4 @@ def test_catalog_review_explains_supplier_and_family_approval_release_gates():
     assert "controlled PDF revision" in workflow[0]
     assert "written manufacturer confirmation" in workflow[1]
     assert "responsible approver" in workflow[2]
-    assert "keep the catalog disabled" in workflow[3]
+    assert "project-owner authorization" in workflow[3]

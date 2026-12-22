@@ -80,7 +80,7 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "Owner source review: reconcile each transcribed value against the exact controlled PDF revision and preserve source/page/table/row provenance.",
             "Supplier verification: record written manufacturer confirmation for the controlled revision, performance test basis, pressure/acoustic/throw definitions, and resolved discrepancies.",
             "Family engineering approval: record the responsible approver, UTC timestamp, scope, rationale, evidence references, and source-dataset fingerprint.",
-            "Automatic-selection release: enable only records whose supplier verification and family-specific engineering approval are explicit; otherwise keep the catalog disabled and explain the blocking reasons.",
+            "Catalog revision automatic-selection approval is based on explicit project-owner authorization. Manufacturer verification and historical family release flags remain distinct metadata; request-specific engineering checks still determine candidate eligibility.",
         ],
     }
     return rows, metadata

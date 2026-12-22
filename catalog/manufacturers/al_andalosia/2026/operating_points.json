@@ -4,7 +4,7 @@
   "manufacturer": "Al-Andalosia",
   "version": "2026-12-21",
   "source_manifest": "manifest.json",
-  "automatic_selection_approved": false,
+  "automatic_selection_approved": true,
   "operating_points": [
     {
       "model_id": "AND-GI-SCD1-SCD2",
