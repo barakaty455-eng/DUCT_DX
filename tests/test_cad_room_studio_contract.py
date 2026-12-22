@@ -15,6 +15,7 @@ from room_designer import (
     DiffuserPlacement,
     OutdoorUnitPlacement,
     Room,
+    RoomDesignerDialog,
     Wall,
 )
 from project_persistence import (
@@ -36,6 +37,63 @@ def _candidate(*, height=3.2):
         source_layers=("A-WALL",),
         ceiling_height_m=height,
     )
+
+
+
+
+def test_room_designer_geometry_edits_update_canonical_room_live():
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    canonical = service.accept("G01", (_candidate(),)).accepted[0]
+    room_data = CADRoomStudioDialog._room_data(canonical)
+
+    designer = RoomDesignerDialog(
+        room_data=room_data,
+        system_id="G01",
+        project_room_id=canonical.project_room_id,
+        on_geometry_changed=lambda polygon, height: service.update_geometry(
+            "G01", canonical.project_room_id, polygon,
+            ceiling_height_m=height,
+        ),
+    )
+    try:
+        designer.room.walls[0].length = 7.0
+        designer.room.walls[2].length = 7.0
+        designer._invalidate_layout_if_geometry_changed()
+
+        updated = service.find_room(canonical.project_room_id)
+        assert updated is not None
+        assert updated.geometry_revision == canonical.geometry_revision + 1
+        assert updated.exterior_polygon_m == (
+            (0.0, 0.0), (7.0, 0.0), (7.0, 4.0), (0.0, 4.0))
+        assert designer.room.geometry_revision == updated.geometry_revision
+        assert designer.room.layout_stale is True
+        assert designer.room.air_distribution_screening["stale"] is True
+    finally:
+        designer.close()
+        app.processEvents()
+
+
+def test_cancelling_studio_rolls_back_live_canonical_geometry_and_room():
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    dialog = CADRoomStudioDialog(
+        project_room_service=service,
+        system_id="G01",
+        system_cfm=500.0,
+        system_name="G01",
+    )
+    snapshot = service.create_snapshot()
+    accepted = service.accept("G01", (_candidate(),)).accepted[0]
+    dialog._project_room_snapshot = snapshot
+    dialog.project_room = accepted
+
+    dialog.reject()
+    app.processEvents()
+
+    assert service.find_room(accepted.project_room_id) is None
+    assert service.list_rooms("G01") == ()
+    dialog.close()
 
 
 def test_canonical_room_id_exists_before_designer_room_data_is_built():
