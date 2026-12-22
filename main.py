@@ -8758,7 +8758,7 @@ class App(QMainWindow):
         sensible_btuh = sensible if sensible > 0 else None
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
-        def selected_diffuser(room_layout):
+        def selected_diffuser(room_layout, project_room_id=None):
             # A P4 result is authoritative for its canonical room. Never fall
             # back to a similarly ranked legacy candidate when P4 is active.
             if selection.get("calculation_source") == "P4":
@@ -8766,7 +8766,8 @@ class App(QMainWindow):
 
                 room_data = item.get("cad_room_data") or {}
                 canonical_id = str(
-                    item.get("canonical_room_id")
+                    project_room_id
+                    or item.get("canonical_room_id")
                     or room_data.get("canonical_room_id")
                     or ""
                 ).strip()
