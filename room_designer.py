@@ -1658,6 +1658,8 @@ class PlanView(QWidget):
         for op in self.room.openings:
             if op.wall_index >= n:
                 continue
+            if op.wall_id and op.wall_id != self.room.walls[op.wall_index].wall_id:
+                continue
             p1, p2 = pts[op.wall_index], pts[op.wall_index + 1]
             dx, dy = p2[0] - p1[0], p2[1] - p1[1]
             ln = math.hypot(dx, dy)
@@ -1859,7 +1861,11 @@ class View3D(QWidget):
 
             angle_deg = math.degrees(math.atan2(dy, dx))
             wall_openings = sorted(
-                [op for op in room.openings if op.wall_index == i],
+                [
+                    op for op in room.openings
+                    if op.wall_index == i
+                    and (not op.wall_id or op.wall_id == room.walls[i].wall_id)
+                ],
                 key=lambda o: o.offset
             )
 
