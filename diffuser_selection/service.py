@@ -298,9 +298,10 @@ def evaluate_operating_point_eligibility(
     """Return a structured, request-specific decision for one catalog point."""
     issues: list[str] = []
     diagnostic_warnings: list[str] = []
-    # Catalog owner approval only supersedes the family-scoped administrative
-    # release gate. Manufacturer verification and record-level selection
-    # approval remain independent gates.
+    # The exact owner-authorized catalog revision is the automatic-selection
+    # release boundary. It supersedes historical per-family/per-row release
+    # flags without rewriting them or claiming manufacturer verification.
+    # Engineering field validity and request-relevant diagnostics remain gates.
     owner_override = (
         authorization is not None
         and authorization.valid_owner_override
@@ -309,12 +310,12 @@ def evaluate_operating_point_eligibility(
     if record.get("family_engine_approved") is not True and not owner_override:
         issues.append("family_engine_approved is not explicitly true")
     verification_status = str(record.get("verification_status") or "").strip().casefold()
-    if verification_status not in {"verified", "supplier_verified"}:
+    if verification_status not in {"verified", "supplier_verified"} and not owner_override:
         issues.append(
             f"verification_status={verification_status or 'missing'!r} is not verified for automatic selection"
         )
     record_selection_approved = record.get("automatic_selection_approved") is True
-    if not record_selection_approved:
+    if not record_selection_approved and not owner_override:
         issues.append("automatic_selection_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:

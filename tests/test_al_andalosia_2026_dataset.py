@@ -743,12 +743,13 @@ def test_selection_eligibility_preserves_record_gate_and_applies_relevant_diagno
     assert selection_eligible_points(dataset) == [point]
 
 
-def test_exact_owner_revision_can_override_family_release_without_promoting_fields():
+def test_exact_owner_revision_releases_pending_record_without_promoting_fields():
     dataset = _dataset()
     point = dataset["operating_points"][0]
     dataset["automatic_selection_approved"] = True
     point["family_engine_approved"] = False
     point["verification_status"] = "transcribed_pending_review"
+    point["automatic_selection_approved"] = False
     manifest = {
         "manufacturer": "Al-Andalosia",
         "catalog_id": "al_andalosia_air_outlets_2026",
@@ -762,14 +763,10 @@ def test_exact_owner_revision_can_override_family_release_without_promoting_fiel
             "rationale": "Explicit owner authorization for this revision only.",
         },
     }
-    # Owner approval only overrides family release; pending verification still
-    # prevents this operating point from becoming selection eligible.
-    assert selection_eligible_points(dataset, manifest) == []
+    assert selection_eligible_points(dataset, manifest) == [point]
     assert point["family_engine_approved"] is False
     assert point["verification_status"] == "transcribed_pending_review"
-    point["verification_status"] = "supplier_verified"
-    point["automatic_selection_approved"] = True
-    assert selection_eligible_points(dataset, manifest) == [point]
+    assert point["automatic_selection_approved"] is False
     manifest["catalog_version"] = "another-revision"
     assert selection_eligible_points(dataset, manifest) == []
 

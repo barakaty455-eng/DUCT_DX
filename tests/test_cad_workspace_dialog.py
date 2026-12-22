@@ -84,3 +84,55 @@ def test_worker_timeout_does_not_force_destroy_running_qthread(dialog, monkeypat
     assert dialog._close_pending is False
     assert "kept open" in dialog.selection_status.text()
     assert dialog.result() == QDialog.Rejected
+
+
+def test_accept_button_tracks_selected_room_and_resolved_import(dialog):
+    dialog.adapter.cad_import = object()
+    dialog.adapter.source_path = "/tmp/selected-room.dxf"
+    dialog.adapter.resolved_units = "m"
+    dialog.adapter.viewer.drawing = object()
+    dialog.adapter.viewer.rooms = [object()]
+    dialog.adapter.viewer.table.setRowCount(1)
+    dialog.adapter.viewer.table.selectRow(0)
+
+    dialog._update_selection_status()
+
+    assert dialog._update_accept_state() is True
+    assert dialog.accept_button.isEnabled()
+
+
+def test_accept_button_stays_disabled_without_resolved_units_or_room_selection(dialog):
+    dialog.adapter.cad_import = object()
+    dialog.adapter.source_path = "/tmp/selected-room.dxf"
+    dialog.adapter.resolved_units = None
+    dialog.adapter.viewer.drawing = object()
+    dialog.adapter.viewer.rooms = [object()]
+    dialog.adapter.viewer.table.setRowCount(1)
+    dialog.adapter.viewer.table.selectRow(0)
+
+    assert dialog._update_accept_state() is False
+    assert not dialog.accept_button.isEnabled()
+
+    dialog.adapter.resolved_units = "m"
+    dialog.adapter.viewer.table.clearSelection()
+    assert dialog._update_accept_state() is False
+    assert not dialog.accept_button.isEnabled()
+
+
+def test_accept_button_stays_disabled_while_cad_worker_is_running(dialog, monkeypatch):
+    dialog.adapter.cad_import = object()
+    dialog.adapter.source_path = "/tmp/selected-room.dxf"
+    dialog.adapter.resolved_units = "m"
+    dialog.adapter.viewer.drawing = object()
+    dialog.adapter.viewer.rooms = [object()]
+    dialog.adapter.viewer.table.setRowCount(1)
+    dialog.adapter.viewer.table.selectRow(0)
+
+    class FakeWorker:
+        def isRunning(self):
+            return True
+
+    monkeypatch.setattr(dialog.adapter.viewer, "_worker", FakeWorker(), raising=False)
+
+    assert dialog._update_accept_state() is False
+    assert not dialog.accept_button.isEnabled()

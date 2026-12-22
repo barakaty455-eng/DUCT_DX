@@ -127,17 +127,19 @@ def test_default_registry_binds_authorization_to_approved_catalog_only():
     assert not replace(catalog.authorization, authorization_source="supplier_verified").valid_owner_override
 
 
-def test_exact_owner_override_only_supersedes_family_gate_for_verified_approved_record():
+def test_exact_owner_override_releases_pending_record_without_promoting_metadata():
     from dataclasses import replace
     from diffuser_selection.service import default_diffuser_registry
 
     source_catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
     record = dict(source_catalog.records[0])
-    original_source_status = record["verification_status"]
-    original_family_gate = record["family_engine_approved"]
+    original_metadata = {
+        key: record.get(key)
+        for key in ("verification_status", "automatic_selection_approved", "family_engine_approved")
+    }
     record.update({
-        "verification_status": "supplier_verified",
-        "automatic_selection_approved": True,
+        "verification_status": "transcribed_pending_review",
+        "automatic_selection_approved": False,
         "family_engine_approved": False,
     })
     test_catalog = replace(source_catalog, records=(record,))
@@ -152,11 +154,17 @@ def test_exact_owner_override_only_supersedes_family_gate_for_verified_approved_
     assert result.status is DiffuserSelectionStatus.SELECTED
     eligibility = result.candidate["eligibility"]
     assert eligibility["authorization_context"]["authorized"] is True
-    assert eligibility["manufacturer_verification_status"] == "supplier_verified"
-    assert eligibility["record_selection_approval"] is True
+    assert eligibility["manufacturer_verification_status"] == "transcribed_pending_review"
+    assert eligibility["record_selection_approval"] is False
+    assert record["verification_status"] == "transcribed_pending_review"
+    assert record["automatic_selection_approved"] is False
     assert record["family_engine_approved"] is False
-    assert source_catalog.records[0]["family_engine_approved"] is original_family_gate
-    assert source_catalog.records[0]["verification_status"] == original_source_status
+    assert {
+        key: source_catalog.records[0].get(key) for key in original_metadata
+    } == original_metadata
+    assert not replace(
+        source_catalog.authorization, revision="other_revision"
+    ).valid_owner_override
 
 
 def test_selected_candidate_exposes_structured_eligibility_and_provenance():
@@ -215,11 +223,11 @@ def test_unrequested_nc_does_not_change_deterministic_candidate_ranking():
 def test_default_catalog_owner_policy_keeps_engineering_rejections():
     result = DiffuserSelectionService().select(DiffuserSelectionRequest(
         room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
-        equipment_airflow_cfm=995, family="CCD-supply", max_pressure_drop_inwg=0.5,
+        equipment_airflow_cfm=995, family="CCD-supply", max_pressure_drop_inwg=0.001,
     ))
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert result.rejection_reasons
+    assert any("pressure" in reason.casefold() for reason in result.rejection_reasons)
 
 
 def test_room_allocation_cannot_exceed_selected_equipment_airflow():
@@ -559,17 +567,21 @@ def test_default_registry_exposes_owner_authorized_2026_source():
         for point in catalog.records if point["family"] in {"round_ccd_supply"}
     )
 
-    # Revision authorization enables the workflow but does not promote the
-    # point's pending manufacturer verification or record-level release.
+    # Exact revision authorization releases the catalog for automatic
+    # selection while preserving the source row's pending review metadata.
     result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
         room_id="G01", equipment_id="AHU-1", room_airflow_cfm=50,
         equipment_airflow_cfm=995,
         catalog_id="al_andalosia_air_outlets_2026",
         family="square_scd1_scd2_supply",
     ))
-    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert any("verification_status" in reason for reason in result.rejection_reasons)
-    assert any("automatic_selection_approved" in reason for reason in result.rejection_reasons)
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    eligibility = result.candidate["eligibility"]
+    assert eligibility["authorization_context"]["authorized"] is True
+    assert eligibility["manufacturer_verification_status"] == (
+        "visually_transcribed_pending_supplier_confirmation"
+    )
+    assert eligibility["record_selection_approval"] is False
 
 
 def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():

@@ -316,9 +316,9 @@ def selection_eligible_points(
 
     Production selection uses the request-specific service contract. This
     compatibility helper has no request object, so it only checks the fields
-    consumed by its historical airflow/pressure prefilter. Owner authorization
-    can supersede the family release flag only for the exact loaded revision;
-    it does not promote pending manufacturer verification or record approval.
+    consumed by its historical airflow/pressure prefilter. Explicit owner
+    authorization releases the exact catalog revision for automatic selection;
+    original row-level verification/approval labels remain unchanged metadata.
     """
     if dataset.get("automatic_selection_approved") is not True:
         return []
@@ -353,9 +353,12 @@ def selection_eligible_points(
                 break
         if (
             (point.get("family_engine_approved") is True or owner_override)
-            and str(point.get("verification_status") or "").strip().casefold()
-            in {"verified", "supplier_verified"}
-            and point.get("automatic_selection_approved") is True
+            and (
+                owner_override
+                or str(point.get("verification_status") or "").strip().casefold()
+                in {"verified", "supplier_verified"}
+            )
+            and (point.get("automatic_selection_approved") is True or owner_override)
             and point.get("airflow_value") is not None
             and point.get("pressure_value") is not None
             and point.get("pressure_basis") in {"total_pressure", "pressure_loss"}

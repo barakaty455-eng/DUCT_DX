@@ -1,7 +1,8 @@
 """Read-only review surface for the Al-Andalosia 2026 diffuser source tables.
 
 The source values are displayed verbatim with their PDF/table/row provenance.
-This module does not approve records or enable them for automatic selection.
+The manifest controls exact-revision owner authorization; this review UI does
+not rewrite source rows or grant manufacturer verification.
 """
 from __future__ import annotations
 
@@ -127,7 +128,7 @@ def create_review_dialog(parent=None):
             f"{index}. {step}"
             for index, step in enumerate(metadata["approval_workflow"], start=1)
         )
-        + "\nThis screen is read-only: source review is not supplier verification or engineering approval."
+        + "\nThis screen is read-only: revision authorization does not change row-level source metadata or claim supplier verification."
     )
     workflow.setWordWrap(True)
     layout.addWidget(workflow)

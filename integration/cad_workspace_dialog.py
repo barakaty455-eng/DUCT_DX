@@ -81,12 +81,13 @@ class CADWorkspaceDialog(QDialog):
                 f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
                 "Conversion to metres occurs once when rooms are accepted."
             )
-            self.accept_button.setEnabled(True)
             self._update_selection_status()
+            self._update_accept_state()
 
         def failed(message):
             self.import_button.setEnabled(True)
             self.accept_button.setEnabled(False)
+            self._update_accept_state()
             QMessageBox.warning(self, "DXF import", message)
 
         self.adapter.import_dxf_async(
@@ -109,8 +110,35 @@ class CADWorkspaceDialog(QDialog):
             f"{len(rows)} room(s) selected. Review geometry, holes, and measurements in CADViewer."
             if rows else "No rooms selected. Select one or more room rows before accepting."
         )
+        self._update_accept_state()
+
+    def _update_accept_state(self):
+        """Keep acceptance enabled only when the imported CAD state is usable."""
+        viewer = self.adapter.viewer
+        selected_rows = {
+            index.row() for index in viewer.table.selectedIndexes()
+        }
+        valid_selection = any(
+            0 <= row < len(getattr(viewer, "rooms", ()))
+            for row in selected_rows
+        )
+        import_ready = (
+            self.adapter.cad_import is not None
+            and bool(self.adapter.source_path)
+            and self.adapter.resolved_units in UNIT_SCALES
+            and getattr(viewer, "drawing", None) is not None
+        )
+        ready = import_ready and valid_selection and self._busy_worker() is None
+        self.accept_button.setEnabled(bool(ready))
+        return bool(ready)
 
     def accept_workspace(self):
+        if not self._update_accept_state():
+            QMessageBox.information(
+                self, "CAD import not ready",
+                "Finish importing the DXF, resolve its drawing units, and select at least one room."
+            )
+            return
         try:
             candidates = self.adapter.candidates()
         except ValueError as exc:
