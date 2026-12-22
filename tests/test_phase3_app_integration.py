@@ -145,6 +145,9 @@ def test_cad_room_studio_survives_real_app_save_close_and_reopen(qapp, tmp_path)
     )
 
     window = _window_with_room(_room(name="G01"))
+    _select_first_compatible(window)
+    window._p3_confirm()
+    assert window.cart["G01"].get("model")
     room_id = None
     reopened = None
     try:
@@ -193,7 +196,7 @@ def test_cad_room_studio_survives_real_app_save_close_and_reopen(qapp, tmp_path)
                 40.0, 25.0, system_id="G01",
                 project_room_id=room_id, component_id="outdoor-1")],
         )
-        window.cart["G01"] = {
+        window.cart["G01"].update({
             "canonical_room_id": room_id,
             "cad_room_data": room.to_dict(),
             "diffuser_selection": {
@@ -202,7 +205,7 @@ def test_cad_room_studio_survives_real_app_save_close_and_reopen(qapp, tmp_path)
                 "selected_operating_point_signature": "P4|catalog-a|1|CCD-12|CFM=450",
                 "positions_m": [(2.0, 2.0)],
             },
-        }
+        })
         project_path = tmp_path / "cad-studio-full-e2e.ductdx"
         window._mark_project_dirty()
         assert window.save_project(str(project_path)) is True

@@ -3587,6 +3587,7 @@ class App(QMainWindow):
                 })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
+            logging.getLogger(__name__).exception("Project save failed: %s", exc)
             QMessageBox.critical(self, "Project Save Failed", str(exc))
             return False
         self._project_path = str(target)
