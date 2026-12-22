@@ -2920,10 +2920,12 @@ class RoomDesignerDialog(QDialog):
         )
         from room_designer_engineering import room_layout_apply_blockers
 
+        validation_errors = list(dict.fromkeys(
+            [*self.layout_validation_errors, *self.room.validate_openings()]))
         blockers = room_layout_apply_blockers(
             geometry_valid=geometry_valid,
             layout_stale=self.layout_stale,
-            validation_errors=self.layout_validation_errors,
+            validation_errors=validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
             active_operating_point_signature=self.active_operating_point_signature,
