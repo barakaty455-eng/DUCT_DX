@@ -2181,6 +2181,13 @@ class RoomDesignerDialog(QDialog):
                                 raise ValueError(
                                     "Live geometry sync returned a different canonical room.")
                             self.room.geometry_revision = int(canonical.geometry_revision)
+                        if self.n_target_provider is not None:
+                            # Re-evaluate the selected diffuser against the edited
+                            # room dimensions/height. Existing placements remain
+                            # stale until they are revalidated or recreated.
+                            current_spec = self.n_target_provider(
+                                room_layout_from_cad(self.room.to_dict()))
+                            self._apply_diffuser_spec(current_spec)
                     except (KeyError, TypeError, ValueError, RuntimeError) as exc:
                         self.room.layout_stale = True
                         self.layout_stale = True
