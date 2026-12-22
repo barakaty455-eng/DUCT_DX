@@ -146,7 +146,7 @@ def return_placement_status(expected_quantity, placed_quantity):
 class Wall:
     length: float
     angle: float
-    wall_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    wall_id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
 
     def __post_init__(self):
         self.wall_id = str(self.wall_id or "").strip()
@@ -162,8 +162,8 @@ class Opening:
     width: float = 0.90
     height: float = 2.10
     sill_height: float = 0.0
-    opening_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    wall_id: str = ""
+    opening_id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
+    wall_id: str = field(default="", compare=False)
 
     def __post_init__(self):
         self.opening_id = str(self.opening_id or "").strip()
