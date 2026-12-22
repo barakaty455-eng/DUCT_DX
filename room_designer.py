@@ -477,7 +477,7 @@ class Room:
                 for item in self.outdoor_units
             ],
             "layout_stale": self.layout_stale,
-            "layout_validation_errors": list(validation_errors),
+            "layout_validation_errors": list(self.layout_validation_errors),
             "engineering_status": self.engineering_status,
             "air_distribution_screening": dict(self.air_distribution_screening),
         }
@@ -3088,7 +3088,7 @@ class RoomDesignerDialog(QDialog):
             "geometry_valid": self.room.geometry.is_valid,
             "geometry_errors": self.room.geometry.validate(),
             "layout_stale": self.layout_stale,
-            "layout_validation_errors": list(self.layout_validation_errors),
+            "layout_validation_errors": list(validation_errors),
             "engineering_status": "PRELIMINARY",
             "selected_diffuser_option_key": self.active_option_key,
             "selected_operating_point_signature": self.active_operating_point_signature,
