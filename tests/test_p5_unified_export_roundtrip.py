@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 
-import ezdxf
+
+import pytest
 
 from integration.project_cad_export import (
     ProjectCadExportRequest,
@@ -28,7 +29,7 @@ def _xdata_payload(entity):
     ))
 
 
-def test_verified_fixture_round_trips_to_point_only_metre_dxf(tmp_path):
+def test_unrouted_fixture_is_blocked_from_engineering_dxf_export(tmp_path):
     project_key = "PROJECT-P5-ROUNDTRIP"
     rooms = ProjectRoomService()
     rooms.set_project_context(project_key)
@@ -99,32 +100,7 @@ def test_verified_fixture_round_trips_to_point_only_metre_dxf(tmp_path):
         ),),
     )
     assert workflow.readiness.dxf_export_possible
-    result = service.export(workflow)
-    document = ezdxf.readfile(result.dxf.path)
-    modelspace = document.modelspace()
-
-    assert document.header["$INSUNITS"] == 6
-    assert {entity.dxftype() for entity in modelspace} == {"LWPOLYLINE", "POINT"}
-    assert not modelspace.query("INSERT")
-    boundaries = list(modelspace.query('LWPOLYLINE[layer=="P5_ROOM_BOUNDARY"]'))
-    holes = list(modelspace.query('LWPOLYLINE[layer=="P5_ROOM_HOLE"]'))
-    points = list(modelspace.query('POINT[layer=="P5_TERMINAL_POINT"]'))
-    assert len(boundaries) == len(holes) == len(points) == 1
-    assert boundaries[0].closed
-    assert list(boundaries[0].get_points("xy")) == list(room.exterior_polygon_m)
-    assert holes[0].closed
-    assert list(holes[0].get_points("xy")) == list(room.interior_holes_m[0])
-    assert (points[0].dxf.location.x, points[0].dxf.location.y) == (3.25, 2.5)
-
-    boundary_payload = _xdata_payload(boundaries[0])
-    assert boundary_payload["sources"][0]["entity_id"] == room.project_room_id
-    assert boundary_payload["sources"][0]["source_drawing"] == "floorplan.dxf"
-    assert boundary_payload["sources"][0]["source_identifiers"] == [
-        ["source_room_id", "CAD-ROOM-7"],
-    ]
-    point_payload = _xdata_payload(points[0])
-    assert point_payload["geometry_key"] == ["air_terminal", "AT-1", "placement"]
-    assert point_payload["sources"][0]["relationship_id"] == relationship.relationship_id
-    assert point_payload["sources"][0]["source_provenance"] == "persisted_room_layout"
-    assert point_payload["rotation_deg"] == 45.0
-    assert len(result.dxf.entities) == 3
+    from integration.project_cad_export_service import ProjectCadEngineeringBlockedError
+    with pytest.raises(ProjectCadEngineeringBlockedError, match="routing/sizing"):
+        service.export(workflow)
+    assert not request.destination_path.exists()

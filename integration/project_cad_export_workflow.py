@@ -20,6 +20,7 @@ from integration.project_cad_export import (
     build_project_cad_export_snapshot,
 )
 from integration.project_cad_export_validation import validate_project_cad_export_snapshot
+from integration.project_engineering_context import ProjectEngineeringContext
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,8 @@ class ProjectCadExportWorkflowResult:
 
     result: ProjectCadExportResult
     readiness: ProjectCadExportReadiness
+    engineering_context: ProjectEngineeringContext | None = None
+    engineering_context_error: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.result, ProjectCadExportResult):
@@ -125,6 +128,19 @@ class ProjectCadExportWorkflowResult:
             raise ValueError("Validation and readiness findings must be identical.")
         if self.result.readiness is not self.readiness.state:
             raise ValueError("Result and capability readiness states must agree.")
+        if self.engineering_context is not None and not isinstance(
+            self.engineering_context, ProjectEngineeringContext
+        ):
+            raise TypeError(
+                "engineering_context must be a ProjectEngineeringContext or None."
+            )
+        if self.engineering_context_error is not None and (
+            not isinstance(self.engineering_context_error, str)
+            or not self.engineering_context_error.strip()
+        ):
+            raise ValueError("engineering_context_error must be non-empty text or None.")
+        if self.engineering_context is not None and self.engineering_context_error is not None:
+            raise ValueError("A valid engineering context cannot also have a context error.")
 
     @property
     def snapshot(self) -> ProjectCadExportSnapshot:

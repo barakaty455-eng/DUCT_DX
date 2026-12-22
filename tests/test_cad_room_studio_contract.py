@@ -221,7 +221,7 @@ def test_previous_designer_height_cannot_override_missing_canonical_height():
 
 
 def test_room_components_and_openings_keep_ids_across_project_close_reopen():
-    app = QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])  # noqa: F841 - keep QApplication alive
     room_id = "canonical-roundtrip-room"
     room = Room(
         name="Roundtrip room",
