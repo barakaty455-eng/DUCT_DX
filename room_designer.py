@@ -351,6 +351,9 @@ class Room:
         errors = self.geometry.validate()
         if len(self.walls) < 3:
             errors.insert(0, "The room must have at least three walls.")
+        wall_ids = [wall.wall_id for wall in self.walls]
+        if len(wall_ids) != len(set(wall_ids)):
+            errors.append("Wall identities must be unique within the room.")
         if self.walls and not self.is_closed() and len(self.walls) >= 3:
             errors.append(
                 f"Room is not closed (gap: {self.closure_error():.2f} m). "
@@ -359,6 +362,9 @@ class Room:
 
     def validate_openings(self):
         errors = []
+        opening_ids = [opening.opening_id for opening in self.openings]
+        if len(opening_ids) != len(set(opening_ids)):
+            errors.append("Door/Window identities must be unique within the room.")
         for index, opening in enumerate(self.openings):
             label = f"Opening {index + 1}"
             if not 0 <= opening.wall_index < len(self.geometry.walls):
