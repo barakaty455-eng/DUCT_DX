@@ -4,12 +4,13 @@ Status: ACTIVE. The application is not declared engineering-complete; several do
 
 ## Repository checkpoint
 
-- Working branch: `audit/phase1-engineering-integration`
-- Base branch: `main` (starting checkpoint `209905904b9b6d66959a446e1a013fcf74dc6959`)
-- Pull request: [#16 — Phase 1 engineering integration and CAD room acceptance](https://github.com/barakaty455-eng/DUCT_DX/pull/16)
-- Merge status: pending fresh Python 3.11 / 3.12 CI.
+- Source branch: `audit/phase1-engineering-integration`
+- Target branch: `main`
+- Pull request: [#16 — Phase 1 engineering integration and CAD room acceptance](https://github.com/barakaty455-eng/DUCT_DX/pull/16) — merged by squash.
+- Merge commit: `960fd08858ccef28e87acb1d461789cf9fe08c3c`
+- Current main CI: pending fresh Python 3.11 / 3.12 matrix jobs. The merge is complete, but this status file does not claim the new CI has passed.
 
-## Completed in this branch
+## Completed and merged into main
 
 - Traced the production Project-to-CAD export path and documented active calculation engines, stale-result boundaries, persistence/reopen behavior, and the remaining pressure/fan/export evidence gaps.
 - Added runtime integration and process-restart coverage for P4 selection, P6 routing/sizing, dependency invalidation, and CAD export readiness.
@@ -22,7 +23,7 @@ Status: ACTIVE. The application is not declared engineering-complete; several do
 ## Validation
 
 - Historical baseline at starting commit `42183b5` (before the current CAD/catalog fixes): Python 3.11.9 — 2,184 passed, 5 skipped; Python 3.12.8 — 2,184 passed, 5 skipped. These results do not validate the current fixes.
-- Current PR CI: pending; do not treat this checkpoint as passing until both Python matrix jobs complete successfully.
+- Pre-merge PR CI and post-merge main CI are queued on GitHub Actions; neither Python matrix job has reported a result yet. The historical baseline above is not validation of the current fixes. Check the Actions run attached to the merge commit before declaring validation complete.
 
 ## Verified versus remaining
 
