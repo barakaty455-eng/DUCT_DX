@@ -392,6 +392,41 @@ def test_p4_room_designer_adapter_preserves_selected_identity_and_units():
     assert spec.throw_t50_ft is None
 
 
+def test_p4_room_designer_adapter_fails_closed_without_catalog_identity():
+    from room_designer_engineering import p4_room_designer_spec
+
+    result = {
+        "project_room_id": "ROOM-1",
+        "system_id": "G01",
+        "dependency_status": "CURRENT",
+        "result_fingerprint": "result-sha-1",
+        "diffuser_result": {
+            "status": "selected",
+            "catalog_id": "catalog-a",
+            "catalog_version": "1",
+            "model_id": "CCD-12",
+            "family": "CCD-supply",
+            "quantity": 1,
+            "airflow_per_diffuser_cfm": 450.0,
+            "neck_size": '12"',
+        },
+    }
+    assert p4_room_designer_spec({
+        **result,
+        "diffuser_result": {
+            **result["diffuser_result"],
+            "catalog_id": "",
+        },
+    }) is None
+    assert p4_room_designer_spec({
+        **result,
+        "diffuser_result": {
+            **result["diffuser_result"],
+            "catalog_version": None,
+        },
+    }) is None
+
+
 def test_p4_room_designer_adapter_fails_closed_for_stale_or_unselected_results():
     from room_designer_engineering import p4_room_designer_spec
 
