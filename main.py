@@ -120,7 +120,6 @@ from integration.dependency_invalidation import (
 )
 from integration.project_relationships import ProjectRelationshipRegistry
 from integration.hap_import_lifecycle import reconcile_hap_import, source_identity
-from integration.cad_workspace_dialog import CADWorkspaceDialog
 
 
 def _cad_diffuser_records(cad_room, positions_m, throw_t50_m,
@@ -5377,6 +5376,7 @@ class App(QMainWindow):
             "fan": self.fan_speed.currentText(),
             "status": status,
             "manual_override_reason": manual_override_reason or None,
+            "decision_reason": reason or None,
             "floor_area_ft2": (
                 self.systems[self._current_system_idx].get("floor_area_ft2", 0.0)
                 if (self.systems and 0 <= self._current_system_idx < len(self.systems))
