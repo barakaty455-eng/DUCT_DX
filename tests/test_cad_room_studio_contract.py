@@ -43,7 +43,9 @@ def _candidate(*, height=3.2):
 
 
 
-def test_room_designer_geometry_edits_update_canonical_room_live():
+def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
     app = QApplication.instance() or QApplication([])
     service = ProjectRoomService()
     canonical = service.accept("G01", (_candidate(),)).accepted[0]
