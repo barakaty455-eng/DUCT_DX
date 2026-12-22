@@ -8893,7 +8893,7 @@ class App(QMainWindow):
                         f"Screening was calculated against geometry revision "
                         f"{canonical.geometry_revision}; current revision is "
                         f"{updated.geometry_revision}.")
-                else:
+                elif screening.get("stale") is not True:
                     screening["stale"] = False
                     screening.pop("stale_reason", None)
                 room_data["air_distribution_screening"] = screening
