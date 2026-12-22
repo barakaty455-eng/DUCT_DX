@@ -16,7 +16,9 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QItemSelectionModel, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractItemView, QApplication, QMessageBox, QTableWidgetItem,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -509,6 +511,9 @@ def _populate_legacy_result_rows(window, statuses=("SUITABLE", "SUITABLE")):
         window.table.setItem(row, 0, QTableWidgetItem(status))
         window.table.setItem(row, 1, QTableWidgetItem("QDMT"))
         window.table.setItem(row, 2, QTableWidgetItem(f"MODEL-{row + 1}"))
+        window.table.setItem(
+            row, 16, QTableWidgetItem(f"Catalog screening reason {row + 1}")
+        )
     window._results_signature = __import__("ui_shell").input_signature(window)
 
 
@@ -516,7 +521,10 @@ def test_legacy_unit_table_supports_multiple_row_selection_and_routes_to_combine
     window = _window_with_room()
     try:
         _populate_legacy_result_rows(window)
-        assert window.table.selectionMode() == window.table.ExtendedSelection
+        assert (
+            window.table.selectionMode()
+            == QAbstractItemView.SelectionMode.ExtendedSelection
+        )
 
         window.table.selectRow(0)
         window.table.selectionModel().select(
@@ -530,6 +538,26 @@ def test_legacy_unit_table_supports_multiple_row_selection_and_routes_to_combine
         assert not window.add_to_cart_btn.isEnabled()
         assert window.combine_btn.isEnabled()
         assert "2 rows selected" in window.selected_label.text()
+    finally:
+        window.close()
+
+
+def test_legacy_single_unit_staging_preserves_catalog_decision_reason(qapp, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    window = _window_with_room()
+    try:
+        _populate_legacy_result_rows(window, statuses=("SUITABLE",))
+        monkeypatch.setattr(
+            QInputDialog, "getText",
+            staticmethod(lambda *args, **kwargs: ("G01", True)),
+        )
+        window.table.selectRow(0)
+        window._on_row_selected()
+
+        window._add_to_selection()
+
+        assert window.cart["G01"]["decision_reason"] == "Catalog screening reason 1"
     finally:
         window.close()
 
