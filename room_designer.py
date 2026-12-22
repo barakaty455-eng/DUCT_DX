@@ -477,7 +477,7 @@ class Room:
                 for item in self.outdoor_units
             ],
             "layout_stale": self.layout_stale,
-            "layout_validation_errors": list(self.layout_validation_errors),
+            "layout_validation_errors": list(validation_errors),
             "engineering_status": self.engineering_status,
             "air_distribution_screening": dict(self.air_distribution_screening),
         }
@@ -2912,7 +2912,7 @@ class RoomDesignerDialog(QDialog):
         blockers = room_layout_apply_blockers(
             geometry_valid=geometry_valid,
             layout_stale=self.layout_stale,
-            validation_errors=self.layout_validation_errors,
+            validation_errors=validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
             active_operating_point_signature=self.active_operating_point_signature,
@@ -3033,13 +3033,14 @@ class RoomDesignerDialog(QDialog):
 
     def get_result_data(self):
         room_w_ft, room_l_ft, _ = self.room.equivalent_rect_ft()
+        validation_errors = list(dict.fromkeys(
+            [*self.layout_validation_errors, *self.room.validate_openings()]))
+        self.layout_stale = bool(self.layout_stale or validation_errors)
         self.room.layout_stale = self.layout_stale
-        self.room.layout_validation_errors = list(
-            self.layout_validation_errors)
+        self.room.layout_validation_errors = validation_errors
         room_dict = self.room.to_dict()
         room_dict["layout_stale"] = self.layout_stale
-        room_dict["layout_validation_errors"] = list(
-            self.layout_validation_errors)
+        room_dict["layout_validation_errors"] = list(validation_errors)
         room_dict["engineering_status"] = "PRELIMINARY"
         screening = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
