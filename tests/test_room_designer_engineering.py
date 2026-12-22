@@ -356,3 +356,65 @@ def test_apply_gate_blocks_placed_diffusers_with_different_candidate_key():
     )
 
     assert "Placed supply diffusers do not match the currently selected diffuser candidate." in blockers
+
+
+def test_p4_room_designer_adapter_preserves_selected_identity_and_units():
+    from room_designer_engineering import p4_room_designer_spec
+
+    spec = p4_room_designer_spec({
+        "project_room_id": "ROOM-1",
+        "system_id": "G01",
+        "dependency_status": "CURRENT",
+        "result_fingerprint": "result-sha-1",
+        "diffuser_result": {
+            "status": "selected",
+            "catalog_id": "catalog-a",
+            "catalog_version": "2026.1",
+            "model_id": "CCD-12",
+            "family": "CCD-supply",
+            "quantity": 2,
+            "airflow_per_diffuser_cfm": 450.0,
+            "neck_size": '12"',
+            "candidate": {
+                "verification_status": "transcribed_needs_vendor_confirmation",
+            },
+        },
+    })
+
+    assert spec is not None
+    assert spec.kind == "round"
+    assert spec.size_label == '12"'
+    assert spec.cfm_per_unit == pytest.approx(450.0)
+    assert spec.qty == 2
+    assert spec.model == "CCD-12"
+    assert spec.selection_key.startswith("P4|catalog-a|2026.1|CCD-12")
+    assert spec.throw_basis_verified is False
+    assert spec.throw_t50_ft is None
+
+
+def test_p4_room_designer_adapter_fails_closed_for_stale_or_unselected_results():
+    from room_designer_engineering import p4_room_designer_spec
+
+    base = {
+        "result_fingerprint": "result-sha-1",
+        "diffuser_result": {
+            "status": "selected",
+            "catalog_id": "catalog-a",
+            "catalog_version": "1",
+            "model_id": "CCD-12",
+            "family": "CCD-supply",
+            "quantity": 1,
+            "airflow_per_diffuser_cfm": 450.0,
+            "neck_size": '12"',
+        },
+    }
+    assert p4_room_designer_spec({**base, "dependency_status": "STALE"}) is None
+    assert p4_room_designer_spec({
+        **base,
+        "diffuser_result": {**base["diffuser_result"], "status": "no_candidate"},
+    }) is None
+    assert p4_room_designer_spec({
+        **base,
+        "diffuser_result": {**base["diffuser_result"], "family": "unknown"},
+    }) is None
+
