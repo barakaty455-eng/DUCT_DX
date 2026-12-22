@@ -1,7 +1,8 @@
 """Read-only review surface for the Al-Andalosia 2026 diffuser source tables.
 
 The source values are displayed verbatim with their PDF/table/row provenance.
-This module does not approve records or enable them for automatic selection.
+The manifest controls exact-revision owner authorization; this review UI does
+not rewrite source rows or grant manufacturer verification.
 """
 from __future__ import annotations
 
@@ -80,7 +81,7 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "Owner source review: reconcile each transcribed value against the exact controlled PDF revision and preserve source/page/table/row provenance.",
             "Supplier verification: record written manufacturer confirmation for the controlled revision, performance test basis, pressure/acoustic/throw definitions, and resolved discrepancies.",
             "Family engineering approval: record the responsible approver, UTC timestamp, scope, rationale, evidence references, and source-dataset fingerprint.",
-            "Automatic-selection release: enable only records whose supplier verification and family-specific engineering approval are explicit; otherwise keep the catalog disabled and explain the blocking reasons.",
+            "Catalog revision automatic-selection approval is based on explicit project-owner authorization. Manufacturer verification and historical family release flags remain distinct metadata; request-specific engineering checks still determine candidate eligibility.",
         ],
     }
     return rows, metadata
@@ -127,7 +128,7 @@ def create_review_dialog(parent=None):
             f"{index}. {step}"
             for index, step in enumerate(metadata["approval_workflow"], start=1)
         )
-        + "\nThis screen is read-only: source review is not supplier verification or engineering approval."
+        + "\nThis screen is read-only: revision authorization does not change row-level source metadata or claim supplier verification."
     )
     workflow.setWordWrap(True)
     layout.addWidget(workflow)

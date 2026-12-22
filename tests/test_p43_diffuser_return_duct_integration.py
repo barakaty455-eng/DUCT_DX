@@ -223,6 +223,22 @@ def _options():
     )
 
 
+def test_default_owner_authorized_catalog_does_not_bypass_pending_record_gates():
+    from diffuser_selection.service import DiffuserSelectionService
+
+    _service, ctx, _room_a, _room_b, allocs = _setup()
+    with pytest.raises(DuctNetworkIntegrationError) as caught:
+        _run_room_diffuser_selection_impl(
+            ctx, allocs[0], all_allocations=allocs,
+            room_required_airflow_cfm=380.0,
+            diffuser_service=DiffuserSelectionService(),
+            max_pressure_drop_inwg=0.5,
+        )
+    message = str(caught.value)
+    assert "verification_status=" in message
+    assert "automatic_selection_approved is not explicitly true" in message
+
+
 def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networks():
     service, ctx, room_a, room_b, allocs = _setup()
 

@@ -10,7 +10,7 @@ This directory is the versioned source-of-truth boundary for the user-supplied A
 
 ## Application registration
 
-The application registry registers this dataset as a separate catalog version (`al_andalosia_air_outlets_2026`) with pending / unverified status and disabled selection. It is not written into the legacy SQLite selection tables. The Review UI and diffuser-selection service read this versioned source dataset; the legacy Al-Andalosia catalog remains enabled and unchanged.
+The dedicated `DiffuserSelectionService` registry loads this dataset as catalog version `al_andalosia_air_outlets_2026`. Revision `2026-12-21-uploaded-datasheet-bundle` is enabled for diffuser automatic-selection workflows by explicit project-owner authorization. This is not manufacturer verification. Product-level data, field applicability, pressure basis, diagnostics, and engineering constraints remain subject to runtime selection checks. The dataset intentionally remains disabled in the generic SQLite equipment-catalog registry because its 630 source rows are packaged JSON, not equipment rows in SQLite. The legacy Al-Andalosia diffuser catalog remains unchanged.
 
 ## Round CCD source reconciliation
 
@@ -31,7 +31,7 @@ This is a partial catalog transcription, not a claim that the manufacturer's ful
 3. Keep total pressure, static pressure, velocity pressure and pressure loss independent. A return static-pressure row must never enter a supply total-pressure curve.
 4. Keep NC, LwA, sound-power dB(A), sound-pressure dB(A), and octave-band data as different metrics.
 5. Treat throw as unusable for automatic selection unless its terminal velocity, direction and source condition are explicit.
-6. Treat source transcription as distinct from supplier verification. Automatic selection remains disabled until source revision, test basis and family-specific engineering approval are recorded.
+6. Treat owner authorization, source transcription, supplier verification, and engineering suitability as separate states. Owner authorization applies only to this exact revision and does not resolve missing or conflicting engineering fields.
 7. Keep legacy `catalog_data.py` and `diffuser_catalog_records.py` unchanged as the regression baseline unless a separately reviewed migration explicitly changes them.
 
 ## Current review status

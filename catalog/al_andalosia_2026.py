@@ -1,8 +1,7 @@
-"""Validation contract for the Al-Andalosia 2026 source dataset.
+"""Validation contract for the owner-approved Al-Andalosia 2026 dataset.
 
-This module deliberately separates source transcription from selection. A
-record is not selection-ready merely because it is numerically complete:
-supplier-controlled verification and family-specific approval are required.
+Administrative review labels are preserved as provenance. Engineering
+eligibility is checked against the fields and restrictions relevant to use.
 """
 from __future__ import annotations
 
@@ -310,20 +309,60 @@ def validate_dataset(
     return errors
 
 
-def selection_eligible_points(dataset: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Return only explicitly approved records; never promotes transcriptions."""
+def selection_eligible_points(
+    dataset: Mapping[str, Any], manifest: Mapping[str, Any] | None = None,
+) -> list[Mapping[str, Any]]:
+    """Return points meeting the legacy airflow/pressure-only prefilter.
+
+    Production selection uses the request-specific service contract. This
+    compatibility helper has no request object, so it only checks the fields
+    consumed by its historical airflow/pressure prefilter. Explicit owner
+    authorization releases the exact catalog revision for automatic selection;
+    original row-level verification/approval labels remain unchanged metadata.
+    """
     if dataset.get("automatic_selection_approved") is not True:
         return []
+    authorization = (manifest or {}).get("project_owner_authorization") or {}
+    owner_override = bool(
+        manifest is not None
+        and manifest.get("manufacturer") == "Al-Andalosia"
+        and manifest.get("catalog_id") == "al_andalosia_air_outlets_2026"
+        and manifest.get("catalog_version") == "2026-12-21-uploaded-datasheet-bundle"
+        and manifest.get("revision_status") == "approved_for_automatic_selection"
+        and manifest.get("automatic_selection_enabled") is True
+        and authorization.get("approved") is True
+        and authorization.get("approval_scope") == "catalog_revision_automatic_selection"
+        and authorization.get("authorization_basis") == "explicit_project_owner_confirmation"
+        and bool(authorization.get("rationale"))
+        and dataset.get("manufacturer") == "Al-Andalosia"
+        and dataset.get("catalog_id") == "al_andalosia_air_outlets_2026"
+    )
     eligible = []
     for point in dataset.get("operating_points", []):
+        diagnostics = point.get("engineering_diagnostics") or ()
+        diagnostic_blocks = False
+        for diagnostic in diagnostics:
+            if not isinstance(diagnostic, Mapping):
+                diagnostic_blocks = True
+                break
+            parameter = str(diagnostic.get("parameter_name") or "").strip().casefold()
+            if parameter in {"airflow", "cfm", "pt", "ps", "pressure"} or parameter not in {
+                "throw", "nc", "sound power", "ak",
+            }:
+                diagnostic_blocks = True
+                break
         if (
-            point.get("verification_status") == "supplier_verified"
-            and point.get("automatic_selection_approved") is True
-            and not point.get("engineering_diagnostics")
-            and point.get("family_engine_approved") is True
+            (point.get("family_engine_approved") is True or owner_override)
+            and (
+                owner_override
+                or str(point.get("verification_status") or "").strip().casefold()
+                in {"verified", "supplier_verified"}
+            )
+            and (point.get("automatic_selection_approved") is True or owner_override)
             and point.get("airflow_value") is not None
             and point.get("pressure_value") is not None
             and point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
+            and not diagnostic_blocks
         ):
             eligible.append(point)
     return eligible

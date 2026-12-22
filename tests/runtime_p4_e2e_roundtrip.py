@@ -1,4 +1,7 @@
-"""Two-process real-App round trip for complete P4 + RT-01 persistence and reporting.
+"""Two-process real-App round trip for P4 + RT-01 persistence and reporting.
+
+Uses explicit verified test-only diffuser data because the current production
+Al-Andalosia rows are still pending supplier/record approval.
 
 Run from repository root:
   QT_QPA_PLATFORM=offscreen python tests/runtime_p4_e2e_roundtrip.py create /tmp/hvac-p4-e2e
@@ -46,6 +49,11 @@ from integration.p4_dependency_coordinator import (
 )
 from integration.project_relationships import AirTerminalKind
 from integration.project_room_service import RoomCandidate
+from integration.project_cad_export import ProjectCadExportRequest, VerifiedSpatialPlacement
+from integration.project_cad_export_service import (
+    ProjectCadEngineeringBlockedError,
+    ProjectCadExportService,
+)
 from main import App
 from project_components import OutdoorUnitPlacement
 from project_persistence import load_project
@@ -146,6 +154,7 @@ def main(mode: str, prefix: Path) -> None:
         )
         window.project_room_service.approve(room_a.room_id, actor="Reviewer", reason="Approved A")
         window.project_room_service.approve(room_b.room_id, actor="Reviewer", reason="Approved B")
+        window._sync_project_room_approval_dependencies()
 
         # Real catalog 992 CFM (53QDMT60-518 Medium @ 0.04 in.wg)
         req = EquipmentRequirement(
@@ -195,12 +204,12 @@ def main(mode: str, prefix: Path) -> None:
         diff_a = run_room_diffuser_selection(
             ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=396.0,
             diffuser_placements=[{"id": "DIFF-A", "canonical_room_id": room_a.room_id, "geometry_revision": room_a.geometry_revision}],
-            family="CCD-supply", diffuser_service=approved_test_diffuser_service(),
+            diffuser_service=approved_test_diffuser_service(),
         )
         diff_b = run_room_diffuser_selection(
             ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=596.0,
             diffuser_placements=[{"id": "DIFF-B", "canonical_room_id": room_b.room_id, "geometry_revision": room_b.geometry_revision}],
-            family="CCD-supply", diffuser_service=approved_test_diffuser_service(),
+            diffuser_service=approved_test_diffuser_service(),
         )
         record_p4_diffuser_result(window._p4_state, diff_a)
         record_p4_diffuser_result(window._p4_state, diff_b)
@@ -266,6 +275,10 @@ def main(mode: str, prefix: Path) -> None:
             "catalog_airflow_cfm": chosen.catalog_airflow_cfm,
             "room_a_allocated_cfm": 396.0,
             "room_b_allocated_cfm": 596.0,
+            "room_a_diffuser_catalog_id": diff_a.diffuser_result.catalog_id,
+            "room_a_diffuser_model_id": diff_a.diffuser_result.model_id,
+            "room_b_diffuser_catalog_id": diff_b.diffuser_result.catalog_id,
+            "room_b_diffuser_model_id": diff_b.diffuser_result.model_id,
             "supply_total_cfm": out_sup.engineering_result.network_result.calculated_airflow_cfm,
             "return_total_cfm": out_ret.engineering_result.network_result.calculated_airflow_cfm,
             "sup_input_fingerprint": out_sup.input_fingerprint,
@@ -294,6 +307,68 @@ def main(mode: str, prefix: Path) -> None:
     assert window.cart["G01"]["outdoor_component_id"] == "ODU-RT01"
     assert window._p4_state["networks"]["SUP-P4"]["result_snapshot"]["input_fingerprint"] == evidence["sup_input_fingerprint"]
     assert window._p4_state["networks"]["RET-P4"]["result_snapshot"]["input_fingerprint"] == evidence["ret_input_fingerprint"]
+    persisted_diffusers = window._p4_state["diffuser_results"]
+    for room_id, catalog_key, model_key in (
+        (evidence["room_a_id"], "room_a_diffuser_catalog_id", "room_a_diffuser_model_id"),
+        (evidence["room_b_id"], "room_b_diffuser_catalog_id", "room_b_diffuser_model_id"),
+    ):
+        saved = persisted_diffusers[room_id]
+        selected = saved["diffuser_result"]
+        assert selected["status"] == "selected"
+        assert selected["room_id"] == room_id
+        assert selected["catalog_id"] == evidence[catalog_key] == "approved_test_diffusers"
+        assert selected["model_id"] == evidence[model_key]
+        assert selected["result_fingerprint"]
+
+    # The test fixture supplies explicit, metre-based placement evidence for
+    # its synthetic rooms/terminals so the reopened saved project can traverse
+    # the real P6 route/size and CAD export service.
+    cad_path = prefix.with_name(prefix.name + "-verified-project.dxf")
+    cad_context = window._equipment_context()
+    cad_workflow = ProjectCadExportService().prepare(
+        ProjectCadExportRequest(cad_path, project_key=project_key),
+        project_room_service=cad_context.project_room_service,
+        project_relationships=cad_context.project_relationships,
+        confirmed_selections=cad_context.confirmed_selections,
+        cart=cad_context.cart,
+        project_components=window.project_components,
+        p4_state=window._p4_state,
+        unified_dependencies=window._unified_dependencies,
+        verified_placements=(
+            VerifiedSpatialPlacement("indoor_unit", "IDU-RT01", "G01", 3.0, 3.0,
+                                     room_id=None, source="test_fixture_explicit"),
+            VerifiedSpatialPlacement("air_terminal", "DIFF-A", "G01", 2.5, 2.0,
+                                     room_id=evidence["room_a_id"], source="test_fixture_explicit"),
+            VerifiedSpatialPlacement("air_terminal", "DIFF-B", "G01", 9.0, 2.5,
+                                     room_id=evidence["room_b_id"], source="test_fixture_explicit"),
+            VerifiedSpatialPlacement("air_terminal", "RG-A", "G01", 0.5, 3.5,
+                                     room_id=evidence["room_a_id"], source="test_fixture_explicit"),
+            VerifiedSpatialPlacement("air_terminal", "RG-B", "G01", 11.5, 4.5,
+                                     room_id=evidence["room_b_id"], source="test_fixture_explicit"),
+        ),
+    )
+    try:
+        cad_result = ProjectCadExportService().export(cad_workflow)
+    except ProjectCadEngineeringBlockedError as exc:
+        # P6 routing/sizing runs from current saved P4 data, then the final
+        # pressure/fan gate must block because this fixture has no typed fitting
+        # K evidence, return-terminal pressure provenance, or verified ESP.
+        routed = exc.routed_result
+        assert routed.routing.is_complete
+        assert not routed.is_final_design
+        assert "Typed per-fitting ReferenceVelocity" in str(exc)
+        assert "terminal pressure losses are missing" in str(exc)
+        assert "confirmed indoor-unit available ESP" in str(exc)
+        assert not cad_path.exists()
+        evidence["verified_project_dxf"] = None
+        evidence["cad_export_blocked_at_final_pressure_fan_gate"] = True
+        evidence["cad_export_block_reason"] = str(exc)
+    else:
+        assert cad_result.dxf.path == cad_path.resolve()
+        assert cad_path.is_file() and cad_path.stat().st_size > 0
+        evidence["verified_project_dxf"] = str(cad_path)
+        evidence["verified_project_dxf_entity_count"] = len(cad_result.dxf.entities)
+        evidence["cad_export_blocked_at_final_pressure_fan_gate"] = False
     reopened_doc = load_project(project)
     report_signature, report_row_count, report_summary = _report_signature(reopened_doc)
     assert report_signature == evidence["report_signature"]

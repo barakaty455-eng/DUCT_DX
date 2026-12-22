@@ -184,6 +184,13 @@ class CadViewerAdapter:
         path = str(path)
         self._import_generation += 1
         generation = self._import_generation
+        # A replacement import invalidates the previous accepted document
+        # immediately. A failed new import must never leave stale rooms eligible.
+        self.source_units = None
+        self.resolved_units = None
+        self.source_path = ""
+        self.source_sha256 = None
+        self.cad_import = None
 
         def load():
             if Path(path).suffix.lower() != ".dxf":

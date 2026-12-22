@@ -120,14 +120,28 @@ def test_signature_schema_is_identical_with_and_without_candidate():
 
 
 def test_explicit_candidate_outside_default_top_24_is_honoured(geometry):
+    fixture_catalog = [
+        DiffuserModel(
+            model=f"FIXTURE-{index:02d}", kind="round", size_label='12"',
+            neck_dia_inch=12.0, neck_area_ft2=0.7854,
+            v=(100.0, 1000.0), cfm=(78.54, 785.4),
+            pt=(0.05, 0.20), t100=(20.0, 20.0),
+            t50=(10.0, 10.0), t50_back=(10.0, 10.0),
+            nc=(20.0, 20.0),
+        )
+        for index in range(25)
+    ]
     expanded = rank_options(
-        CFM, application="office_priv", catalog=ANDALOSIA_SUPPLY_4SCD,
+        CFM, application="office_priv", catalog=fixture_catalog,
         max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
         sensible_load_btuh=SENSIBLE, top=1000)
-    if len(expanded) <= 24:
-        pytest.skip("This catalog/geometry does not produce more than 24 candidates.")
+    assert len(expanded) > 24
     target = expanded[24]
-    layout = _layout(geometry, selected_option_key=option_key(target))
+    layout = select_layout_for_geometry(
+        geometry, CFM, application="office_priv", catalog=fixture_catalog,
+        max_dp_inwg=0.20, sensible_load_btuh=SENSIBLE,
+        selected_option_key=option_key(target),
+    )
     assert layout.selected_model is not None
     assert option_key(layout.selected_model) == option_key(target)
 

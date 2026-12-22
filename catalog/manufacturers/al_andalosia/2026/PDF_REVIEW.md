@@ -33,8 +33,8 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 
 ## Square transcription status
 
-The 540 Square rows are owner source-value reviewed, but not supplier-certified and not approved for automatic selection. The page-level anomalies above remain verbatim and are blocked from being treated as clean monotonic curves until reviewed.
+The 540 Square rows are owner source-value reviewed, but not supplier-certified. The page-level anomalies above remain verbatim and are blocked from being treated as clean monotonic curves until reviewed. Revision `2026-12-21-uploaded-datasheet-bundle` is authorized by the project owner for automatic-selection workflows; that catalog-level authorization does not verify a product operating point or release an individual record.
 
 ## Automatic selection
 
-All 630 2026 operating points remain disabled for automatic selection. The legacy tables remain available as regression baselines; the new source rows remain separate and review-only.
+The exact revision `2026-12-21-uploaded-datasheet-bundle` is owner-authorized in the dedicated `DiffuserSelectionService` registry for automatic-selection workflows. It is intentionally not enabled in the generic SQLite equipment-catalog registry because its source records are packaged JSON, not equipment rows in SQLite. The 630 source rows retain their original `verification_status` and per-row approval metadata; owner authorization does not convert pending labels into supplier verification. The runtime may select a row only when its exact catalog/revision identity matches the authorization and the request-specific engineering eligibility checks pass. Required airflow and requested pressure/NC/throw data, relevant diagnostics, pressure/airflow basis compatibility, interpolation endpoints and product constraints remain enforced. Unrequested source anomalies remain visible as warnings and are not silently corrected. Legacy tables remain regression baselines; test-only approved records must not be used by application code.

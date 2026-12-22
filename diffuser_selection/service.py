@@ -27,6 +27,52 @@ from .pressure_policy import (
 
 
 @dataclass(frozen=True)
+class OperatingPointEligibility:
+    status: str
+    reasons: tuple[str, ...]
+    warnings: tuple[str, ...]
+    manufacturer_verification_status: str
+    record_selection_approval: bool
+    required_fields: tuple[str, ...]
+    missing_fields: tuple[str, ...]
+    invalid_fields: tuple[str, ...]
+    calculation_basis: Mapping[str, Any]
+    source_provenance: Mapping[str, Any]
+    product_constraints: tuple[str, ...]
+    authorization_context: Mapping[str, Any]
+    diagnostic_decisions: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class CatalogAuthorizationContext:
+    manufacturer: str
+    catalog_id: str
+    revision: str
+    dataset_identity: str
+    automatic_selection_enabled: bool
+    approval_status: str
+    owner_authorized: bool
+    authorization_scope: str | None
+    authorization_source: str | None
+    rationale: str | None
+
+    @property
+    def valid_owner_override(self) -> bool:
+        return (
+            self.manufacturer == "Al-Andalosia"
+            and self.catalog_id == "al_andalosia_air_outlets_2026"
+            and self.revision == "2026-12-21-uploaded-datasheet-bundle"
+            and self.dataset_identity == "al_andalosia_air_outlets_2026"
+            and self.automatic_selection_enabled is True
+            and self.approval_status == "approved_for_automatic_selection"
+            and self.owner_authorized is True
+            and self.authorization_scope == "catalog_revision_automatic_selection"
+            and self.authorization_source == "explicit_project_owner_confirmation"
+            and bool(self.rationale)
+        )
+
+
+@dataclass(frozen=True)
 class DiffuserCatalog:
     catalog_id: str
     manufacturer: str
@@ -35,6 +81,7 @@ class DiffuserCatalog:
     enabled: bool = True
     source_file: str | None = None
     source_sha256: str | None = None
+    authorization: CatalogAuthorizationContext | None = None
 
 
 class DiffuserCatalogRegistry:
@@ -91,7 +138,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
     from catalog.al_andalosia_2026 import load_packaged_catalog
     from catalog.review_status import OWNER_REVIEWED_FAMILIES
 
-    dataset, _manifest = load_packaged_catalog()
+    dataset, manifest = load_packaged_catalog()
     records: list[Mapping[str, Any]] = []
     for point in dataset.get("operating_points", []):
         airflow = _number(point.get("airflow_value"))
@@ -113,6 +160,12 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
         nc_numeric = _number(sound) if point.get("sound_metric") == "NC" else None
         source = point.get("source") or {}
         records.append({
+            # Canonical catalog identity is copied from the validated dataset
+            # envelope, never from owner-authorization metadata.
+            "manufacturer": manifest.get("manufacturer"),
+            "catalog_id": dataset.get("catalog_id"),
+            "catalog_revision": manifest.get("catalog_version"),
+            "dataset_identity": dataset.get("catalog_id"),
             "model_id": point.get("model_id"),
             "family": point.get("family"),
             "variant": point.get("variant"),
@@ -159,12 +212,34 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "automatic_selection_approved": point.get("automatic_selection_approved") is True,
             "raw_values": dict(point.get("raw_values") or {}),
             "source_notes": point.get("notes"),
+            "engineering_diagnostics": tuple(
+                dict(item) for item in point.get("engineering_diagnostics", ())
+                if isinstance(item, Mapping)
+            ),
         })
     return tuple(records)
 
 
+def _record_matches_authorization(
+    record: Mapping[str, Any], context: CatalogAuthorizationContext,
+) -> bool:
+    """Check record identity independently from its catalog authorization."""
+    expected = {
+        "manufacturer": context.manufacturer,
+        "catalog_id": context.catalog_id,
+        "catalog_revision": context.revision,
+        "dataset_identity": context.dataset_identity,
+    }
+    return all(
+        isinstance(record.get(field), str)
+        and bool(record[field].strip())
+        and record[field] == value
+        for field, value in expected.items()
+    )
+
+
 def default_diffuser_registry() -> DiffuserCatalogRegistry:
-    """Build the shipped registry; the 2026 source is reviewable but disabled."""
+    """Build the shipped registry, including the owner-authorized 2026 revision."""
     from diffuser_catalog_records import operating_points
     from catalog.al_andalosia_2026 import load_packaged_catalog
 
@@ -172,6 +247,19 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
     dataset, manifest = load_packaged_catalog()
     source_records = _al_andalosia_2026_selection_records()
     archive = manifest.get("source_archive") or {}
+    owner_auth = manifest.get("project_owner_authorization") or {}
+    authorization = CatalogAuthorizationContext(
+        manufacturer=str(manifest.get("manufacturer") or ""),
+        catalog_id=str(manifest.get("catalog_id") or ""),
+        revision=str(manifest.get("catalog_version") or ""),
+        dataset_identity=str(dataset.get("catalog_id") or ""),
+        automatic_selection_enabled=manifest.get("automatic_selection_enabled") is True,
+        approval_status=str(manifest.get("revision_status") or ""),
+        owner_authorized=owner_auth.get("approved") is True,
+        authorization_scope=owner_auth.get("approval_scope"),
+        authorization_source=owner_auth.get("authorization_basis"),
+        rationale=owner_auth.get("rationale"),
+    )
     return DiffuserCatalogRegistry((
         DiffuserCatalog(
             catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
@@ -182,9 +270,10 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
             manufacturer="Al-Andalosia",
             version=str(dataset.get("version") or "2026.12.21"),
             records=source_records,
-            enabled=False,
+            enabled=authorization.valid_owner_override,
             source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
             source_sha256=archive.get("sha256"),
+            authorization=authorization,
         ),
     ))
 
@@ -202,26 +291,50 @@ def _neck_number(value: Any) -> float | None:
     return float(match.group()) if match else None
 
 
-def _operating_point_quality_issues(
+def evaluate_operating_point_eligibility(
     record: Mapping[str, Any], request: DiffuserSelectionRequest,
-) -> tuple[str, ...]:
-    """Return fail-closed quality blockers for an automatically used point."""
+    authorization: CatalogAuthorizationContext | None = None,
+) -> OperatingPointEligibility:
+    """Return a structured, request-specific decision for one catalog point."""
     issues: list[str] = []
-    status = str(record.get("verification_status") or "").strip().casefold()
-    if status != "verified":
-        issues.append(
-            f"verification_status={status or 'missing'!r} is not approved for automatic selection"
-        )
-    if record.get("automatic_selection_approved") is not True:
-        issues.append("automatic_selection_approved is not explicitly true")
-    if record.get("family_engine_approved") is not True:
+    diagnostic_warnings: list[str] = []
+    # The exact owner-authorized catalog revision is the automatic-selection
+    # release boundary. It supersedes historical per-family/per-row release
+    # flags without rewriting them or claiming manufacturer verification.
+    # Engineering field validity and request-relevant diagnostics remain gates.
+    owner_override = (
+        authorization is not None
+        and authorization.valid_owner_override
+        and _record_matches_authorization(record, authorization)
+    )
+    if record.get("family_engine_approved") is not True and not owner_override:
         issues.append("family_engine_approved is not explicitly true")
+    verification_status = str(record.get("verification_status") or "").strip().casefold()
+    if verification_status not in {"verified", "supplier_verified"} and not owner_override:
+        issues.append(
+            f"verification_status={verification_status or 'missing'!r} is not verified for automatic selection"
+        )
+    record_selection_approved = record.get("automatic_selection_approved") is True
+    if not record_selection_approved and not owner_override:
+        issues.append("automatic_selection_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
-    pressure = _number(record.get("total_pressure_inwg"))
-    if pressure is None or pressure < 0:
-        issues.append("catalog pressure drop is missing or invalid")
+    requested_pressure_field = (
+        "total_pressure_inwg" if request.pressure_basis == "total"
+        else "static_pressure_inwg"
+    )
+    pressure_requested = request.max_pressure_drop_inwg is not None
+    pressure_mode = request.pressure_limit_mode or (
+        "hard_limit" if pressure_requested else "unspecified"
+    )
+    pressure_required = pressure_requested and pressure_mode == "hard_limit"
+    pressure = _number(record.get(requested_pressure_field))
+    if pressure_required and (pressure is None or pressure < 0):
+        issues.append(f"catalog {request.pressure_basis} pressure is missing or invalid")
+    if (pressure_required and request.pressure_basis == "static"
+            and record.get("static_pressure_basis_verified") is not True):
+        issues.append("catalog static pressure measurement basis is not verified")
     if request.max_nc is not None:
         nc = _number(record.get("nc_numeric"))
         if nc is None:
@@ -234,6 +347,85 @@ def _operating_point_quality_issues(
             issues.append("catalog throw is missing or invalid")
         if record.get("throw_basis_verified") is not True:
             issues.append("the catalog throw definition is not verified for automatic filtering")
+    # Diagnostics remain attached to the record. Only diagnostics mapped to a
+    # field consumed by this request block it; unknown diagnostics fail closed.
+    field_operations = {
+        "airflow": ("airflow_cfm", "airflow"),
+        "cfm": ("airflow_cfm", "airflow"),
+        "pt": ("total_pressure_inwg", "pressure"),
+        "ps": ("static_pressure_inwg", "pressure"),
+        "pressure": (requested_pressure_field, "pressure"),
+        "ak": ("ak_ft2", "effective_area"),
+        "throw": ("throw_max_ft", "throw"),
+        "nc": ("nc_numeric", "nc"),
+        "sound power": ("sound_power", "sound_power"),
+    }
+    diagnostic_decisions: list[Mapping[str, Any]] = []
+    for diagnostic in record.get("engineering_diagnostics", ()):
+        if not isinstance(diagnostic, Mapping):
+            issues.append("malformed engineering diagnostic requires review")
+            diagnostic_decisions.append({
+                "code": "MALFORMED_DIAGNOSTIC", "affected_fields": (),
+                "affected_operation": "unknown", "severity": "error",
+                "decision": "block", "source_provenance": {},
+            })
+            continue
+        parameter = str(diagnostic.get("parameter_name") or "").strip().casefold()
+        mapping = field_operations.get(parameter)
+        field, operation = mapping if mapping is not None else (None, None)
+        required_operation = (
+            operation == "airflow"
+            or (operation == "pressure" and pressure_required and field == requested_pressure_field)
+            or (operation == "nc" and request.max_nc is not None)
+            or (operation == "throw" and request.required_throw_ft is not None)
+        )
+        if operation is None:
+            issues.append(
+                "unmapped engineering diagnostic requires review: "
+                + str(diagnostic.get("parameter_name") or "unknown field")
+            )
+            decision = "block"
+            severity = "error"
+        elif required_operation:
+            issues.append(
+                f"engineering diagnostic affects required {operation}: "
+                f"{diagnostic.get('anomaly_classification', 'unspecified')}"
+            )
+            decision = "block"
+            severity = "error"
+        else:
+            warning = (
+                f"Engineering diagnostic {diagnostic.get('anomaly_classification', 'unspecified')} "
+                f"affects unrequested {operation}; retained as a warning."
+            )
+            diagnostic_warnings.append(warning)
+            decision = "warn"
+            severity = "warning"
+        diagnostic_provenance = {
+            key: record.get(key)
+            for key in (
+                "source_pdf", "source_pdf_sha256", "source_pdf_page",
+                "source_printed_page", "source_table_id", "source_row_id",
+            )
+            if record.get(key) is not None
+        }
+        diagnostic_provenance.update({
+            key: diagnostic.get(key)
+            for key in (
+                "source_pdf", "source_pdf_sha256", "source_pdf_page",
+                "source_printed_page", "source_table_id", "source_row_id",
+            )
+            if diagnostic.get(key) is not None
+        })
+        diagnostic_decisions.append({
+            "code": str(diagnostic.get("anomaly_classification") or "UNSPECIFIED_DIAGNOSTIC"),
+            "parameter_name": diagnostic.get("parameter_name"),
+            "affected_fields": (field,) if field else (),
+            "affected_operation": operation or "unknown",
+            "severity": severity,
+            "decision": decision,
+            "source_provenance": diagnostic_provenance,
+        })
     raw_ak = _number(record.get("catalog_ak_raw_ft2"))
     calculator_ak = _number(record.get("calculator_ak_ft2"))
     if (raw_ak is not None and calculator_ak is not None
@@ -242,7 +434,61 @@ def _operating_point_quality_issues(
     family = str(record.get("family") or "")
     if family in {"3SCD", "4SCD"} and record.get("directional_flow_cfm_each") is None:
         issues.append("directional airflow data required for this square diffuser are missing")
-    return tuple(issues)
+    required = ["airflow_cfm"]
+    if pressure_required:
+        required.append(requested_pressure_field)
+    if request.max_nc is not None:
+        required.append("nc_numeric")
+    if request.required_throw_ft is not None:
+        required.append("throw_max_ft")
+    missing = tuple(field for field in required if record.get(field) is None)
+    invalid = tuple(
+        field for field in required
+        if record.get(field) is not None and _number(record.get(field)) is None
+    )
+    warnings = tuple(
+        f"Optional {field} is unavailable for this request."
+        for field, request_required in (
+            ("nc_numeric", request.max_nc is not None),
+            ("throw_max_ft", request.required_throw_ft is not None),
+        ) if not request_required and record.get(field) is None
+    ) + tuple(diagnostic_warnings) + (
+        (f"Pressure preference cannot be compared because {requested_pressure_field} is unavailable or unverified.",)
+        if pressure_requested and not pressure_required
+        and (pressure is None or (
+            request.pressure_basis == "static"
+            and record.get("static_pressure_basis_verified") is not True
+        )) else ()
+    )
+    identity_ok = authorization is not None and _record_matches_authorization(record, authorization)
+    return OperatingPointEligibility(
+        status="ineligible" if issues else "eligible_with_warnings" if warnings else "eligible",
+        reasons=tuple(issues), warnings=warnings,
+        manufacturer_verification_status=verification_status,
+        record_selection_approval=record_selection_approved,
+        required_fields=tuple(required), missing_fields=missing, invalid_fields=invalid,
+        calculation_basis={"pressure_basis": record.get("pressure_basis"),
+                           "airflow_basis": record.get("airflow_basis")},
+        source_provenance={key: record.get(key) for key in (
+            "source_pdf", "source_pdf_sha256", "source_pdf_page",
+            "source_printed_page", "source_table_id", "source_row_id")},
+        product_constraints=tuple(
+            ["directional airflow required" ] if str(record.get("family")) in {"3SCD", "4SCD"} else []
+        ),
+        authorization_context={
+            "authorized": bool(authorization and authorization.valid_owner_override and identity_ok),
+            "revision": authorization.revision if authorization else None,
+        },
+        diagnostic_decisions=tuple(diagnostic_decisions),
+    )
+
+
+def _operating_point_quality_issues(
+    record: Mapping[str, Any], request: DiffuserSelectionRequest,
+    authorization: CatalogAuthorizationContext | None = None,
+) -> tuple[str, ...]:
+    """Compatibility wrapper for callers that need blocker strings."""
+    return evaluate_operating_point_eligibility(record, request, authorization).reasons
 
 
 def _operating_point_at_flow(
@@ -268,6 +514,13 @@ def _operating_point_at_flow(
             return exact, flow, flow, flow, (record,)
     for (low_flow, low), (high_flow, high) in zip(points, points[1:]):
         if low_flow < target_cfm < high_flow:
+            if (
+                low.get("pressure_basis") != high.get("pressure_basis")
+                or low.get("airflow_basis") != high.get("airflow_basis")
+            ):
+                # A numerically interpolated result across unlike engineering
+                # bases has no defensible calculation meaning.
+                continue
             fraction = (target_cfm - low_flow) / (high_flow - low_flow)
             point = dict(low)
             for field in (
@@ -292,6 +545,13 @@ def _operating_point_at_flow(
                 low.get("family_engine_approved") is True
                 and high.get("family_engine_approved") is True
             )
+            point["project_owner_authorized"] = (
+                low.get("project_owner_authorized") is True
+                and high.get("project_owner_authorized") is True
+                and low.get("authorization_revision") == high.get("authorization_revision")
+            )
+            point["authorization_revision"] = low.get("authorization_revision")
+            point["authorization_source"] = low.get("authorization_source")
             point["verification_status"] = (
                 "verified"
                 if str(low.get("verification_status") or "").strip().casefold() == "verified"
@@ -325,6 +585,24 @@ def _operating_point_at_flow(
             point["nc_bracket_values"] = [low_nc, high_nc]
             point["curve_bracket_cfm"] = [low_flow, high_flow]
             point["interpolation_fraction"] = fraction
+            endpoint_provenance_fields = (
+                "source_pdf", "source_pdf_sha256", "source_pdf_page",
+                "source_printed_page", "source_table_id", "source_row_id",
+            )
+            point["interpolation_endpoints"] = tuple({
+                "endpoint_id": str(endpoint.get("source_row_id") or (
+                    f"{endpoint.get('model_id', '')}@{endpoint_flow:g}CFM"
+                )),
+                "model_id": endpoint.get("model_id"),
+                "airflow_cfm": endpoint_flow,
+                "source_provenance": {
+                    key: endpoint.get(key) for key in endpoint_provenance_fields
+                    if endpoint.get(key) is not None
+                },
+                "engineering_diagnostics": tuple(endpoint.get("engineering_diagnostics") or ()),
+                "pressure_basis": endpoint.get("pressure_basis"),
+                "airflow_basis": endpoint.get("airflow_basis"),
+            } for endpoint, endpoint_flow in ((low, low_flow), (high, high_flow)))
             return point, high_flow, low_flow, high_flow, (low, high)
     return None
 
@@ -448,7 +726,9 @@ class DiffuserSelectionService:
                     quality_issues = tuple(dict.fromkeys(
                         issue
                         for quality_record in quality_records
-                        for issue in _operating_point_quality_issues(quality_record, request)
+                        for issue in _operating_point_quality_issues(
+                            quality_record, request, catalog.authorization
+                        )
                     ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
@@ -481,8 +761,8 @@ class DiffuserSelectionService:
                         float(quantity),
                         max(0.0, catalog_capacity - per_diffuser),
                         pressure_assessment.ranking_value,
-                        nc if nc is not None else float("inf"),
-                        neck if neck is not None else float("inf"),
+                        (nc if nc is not None else float("inf")) if request.max_nc is not None else 0.0,
+                        (neck if neck is not None else float("inf")) if request.neck_size is not None else 0.0,
                     )
                     record = dict(record)
                     record["pressure_assessment"] = {
@@ -519,8 +799,19 @@ class DiffuserSelectionService:
                 rejected.append("no enabled diffuser operating point can carry the allocated room airflow")
             return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
 
-        ranked_candidates = sorted(candidates, key=lambda item: item[0])
+        ranked_candidates = sorted(
+            candidates,
+            key=lambda item: (
+                item[0], item[1].catalog_id, item[1].version,
+                str(item[2].get("model_id") or ""),
+                str(item[2].get("family") or ""),
+                str(item[2].get("neck_size") or ""),
+            ),
+        )
         _, catalog, record, quantity, catalog_capacity = ranked_candidates[0]
+        eligibility = evaluate_operating_point_eligibility(
+            record, request, catalog.authorization
+        )
         from air_distribution.selection import evaluate_selected_diffuser_screening
 
         room_dimensions_m = request.metadata.get("room_dimensions_m")
@@ -583,6 +874,8 @@ class DiffuserSelectionService:
             "catalog_airflow_cfm": catalog_capacity,
             "interpolated_performance": bool(record.get("curve_bracket_cfm")),
             "curve_bracket_cfm": record.get("curve_bracket_cfm"),
+            "interpolation_fraction": record.get("interpolation_fraction"),
+            "interpolation_endpoints": record.get("interpolation_endpoints"),
             "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
             "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
@@ -623,6 +916,21 @@ class DiffuserSelectionService:
             },
             candidate={
                 **dict(record),
+                "eligibility": {
+                    "status": eligibility.status,
+                    "reasons": eligibility.reasons,
+                    "warnings": eligibility.warnings,
+                    "manufacturer_verification_status": eligibility.manufacturer_verification_status,
+                    "record_selection_approval": eligibility.record_selection_approval,
+                    "required_fields": eligibility.required_fields,
+                    "missing_fields": eligibility.missing_fields,
+                    "invalid_fields": eligibility.invalid_fields,
+                    "calculation_basis": dict(eligibility.calculation_basis),
+                    "source_provenance": dict(eligibility.source_provenance),
+                    "product_constraints": eligibility.product_constraints,
+                    "authorization_context": dict(eligibility.authorization_context),
+                    "diagnostic_decisions": eligibility.diagnostic_decisions,
+                },
                 "air_distribution_screening_alternatives": screening_alternatives,
             },
             input_fingerprint=in_fp,

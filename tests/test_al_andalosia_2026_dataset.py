@@ -183,7 +183,7 @@ def test_packaged_2026_catalog_manifest_is_complete_and_valid():
     assert len(manifest["source_documents"]) == 34
     assert all(len(item["sha256"]) == 64 for item in manifest["source_documents"])
     assert validate_packaged_catalog() == []
-    assert dataset["automatic_selection_approved"] is False
+    assert dataset["automatic_selection_approved"] is True
 
 
 def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
@@ -408,7 +408,7 @@ def test_signed_return_static_pressure_requires_explicit_negative_gauge_conventi
     )
 
 
-def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
+def test_2026_catalog_is_kept_out_of_sqlite_equipment_registry_but_enabled_for_diffuser_selection():
     import sqlite3
 
     from catalog.existing import bootstrap_registry
@@ -432,7 +432,11 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     assert entry.record_count == 630  # packaged source records, not SQLite rows
     assert entry.metadata["stored_in_database"] is False
     assert entry.metadata["source_operating_point_count"] == 630
-    assert entry.metadata["automatic_selection_approved"] is False
+    assert entry.metadata["automatic_selection_approved"] is True
+    assert entry.metadata["diffuser_selection_enabled"] is True
+    assert entry.metadata["equipment_selection_enabled"] is False
+    assert entry.metadata["revision_owner_authorized"] is True
+    assert entry.metadata["manufacturer_verified"] is False
     assert entry.metadata["source_data_user_reviewed"] is False
     assert entry.metadata["source_data_user_reviewed_record_count"] == 540
     assert entry.metadata["source_data_user_reviewed_families"] == [
@@ -715,7 +719,7 @@ def test_user_reviewed_square_round_anomaly_assessments_are_separate_from_source
     assert round_flow["automatic_selection_approved"] is False
 
 
-def test_selection_eligibility_requires_point_approval_and_no_diagnostics():
+def test_selection_eligibility_preserves_record_gate_and_applies_relevant_diagnostics():
     dataset = _dataset()
     point = dataset["operating_points"][0]
     dataset["automatic_selection_approved"] = True
@@ -735,6 +739,40 @@ def test_selection_eligibility_requires_point_approval_and_no_diagnostics():
         "notes": "Diagnostic only",
     }]
     assert selection_eligible_points(dataset) == []
+
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Throw",
+        "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
+    }]
+    assert selection_eligible_points(dataset) == [point]
+
+
+def test_exact_owner_revision_releases_pending_record_without_promoting_fields():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    dataset["automatic_selection_approved"] = True
+    point["family_engine_approved"] = False
+    point["verification_status"] = "transcribed_pending_review"
+    point["automatic_selection_approved"] = False
+    manifest = {
+        "manufacturer": "Al-Andalosia",
+        "catalog_id": "al_andalosia_air_outlets_2026",
+        "catalog_version": "2026-12-21-uploaded-datasheet-bundle",
+        "revision_status": "approved_for_automatic_selection",
+        "automatic_selection_enabled": True,
+        "project_owner_authorization": {
+            "approved": True,
+            "approval_scope": "catalog_revision_automatic_selection",
+            "authorization_basis": "explicit_project_owner_confirmation",
+            "rationale": "Explicit owner authorization for this revision only.",
+        },
+    }
+    assert selection_eligible_points(dataset, manifest) == [point]
+    assert point["family_engine_approved"] is False
+    assert point["verification_status"] == "transcribed_pending_review"
+    assert point["automatic_selection_approved"] is False
+    manifest["catalog_version"] = "another-revision"
+    assert selection_eligible_points(dataset, manifest) == []
 
 
 def test_engineering_diagnostic_schema_rejects_manufacturer_published_estimates():
