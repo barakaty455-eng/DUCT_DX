@@ -13,6 +13,8 @@ from integration.cad_room_studio_dialog import CADRoomStudioDialog
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from room_designer import (
     DiffuserPlacement,
+    IndoorUnitPlacement,
+    Opening,
     OutdoorUnitPlacement,
     Room,
     RoomDesignerDialog,
@@ -145,6 +147,62 @@ def test_previous_designer_height_cannot_override_missing_canonical_height():
     with pytest.raises(ValueError, match="Ceiling height is missing"):
         CADRoomStudioDialog._room_data(canonical, previous)
 
+
+
+
+def test_room_components_and_openings_keep_ids_across_project_close_reopen():
+    app = QApplication.instance() or QApplication([])
+    room_id = "canonical-roundtrip-room"
+    room = Room(
+        name="Roundtrip room",
+        canonical_room_id=room_id,
+        system_id="G01",
+        geometry_revision=3,
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0, wall_id="wall-1"),
+            Wall(4.0, 90.0, wall_id="wall-2"),
+            Wall(6.0, 180.0, wall_id="wall-3"),
+            Wall(4.0, 270.0, wall_id="wall-4"),
+        ],
+        openings=[
+            Opening("DOOR", 0, 1.0, opening_id="door-1", wall_id="wall-1"),
+            Opening(
+                "WINDOW", 1, 1.0, width=1.2, height=1.3,
+                sill_height=0.9, opening_id="window-1", wall_id="wall-2",
+            ),
+        ],
+        indoor_units=[IndoorUnitPlacement(
+            2.0, 2.0, 90.0, indoor_unit_id="indoor-unit-1")],
+        outdoor_units=[OutdoorUnitPlacement(
+            40.0, 20.0, 0.0, "G01", room_id,
+            component_id="outdoor-unit-1")],
+        diffusers=[DiffuserPlacement(
+            "D1", 2.0, 1.0, id="diffuser-1",
+            canonical_room_id=room_id, geometry_revision=3)],
+    )
+    document = create_project_document(
+        {"G01": {"cad_room_data": room.to_dict()}},
+        settings={},
+        systems=[],
+        project_name="CAD Studio component identity roundtrip",
+    )
+    reopened = json.loads(json.dumps(document))
+    restored_cart, _, _, _ = restore_project_state(reopened)
+    restored = Room.from_dict(restored_cart["G01"]["cad_room_data"])
+
+    assert [wall.wall_id for wall in restored.walls] == [
+        "wall-1", "wall-2", "wall-3", "wall-4"]
+    assert [opening.opening_id for opening in restored.openings] == [
+        "door-1", "window-1"]
+    assert [opening.wall_id for opening in restored.openings] == [
+        "wall-1", "wall-2"]
+    assert restored.indoor_units[0].indoor_unit_id == "indoor-unit-1"
+    assert restored.outdoor_units[0].component_id == "outdoor-unit-1"
+    assert restored.diffusers[0].id == "diffuser-1"
+    assert restored.canonical_room_id == room_id
+    assert restored.geometry_revision == 3
+    assert restored.validate_openings() == []
 
 def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
     room_id = "canonical-room-001"
