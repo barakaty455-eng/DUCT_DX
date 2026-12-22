@@ -175,7 +175,8 @@ def test_room_components_and_openings_keep_ids_across_project_close_reopen():
         indoor_units=[IndoorUnitPlacement(
             2.0, 2.0, 90.0, indoor_unit_id="indoor-unit-1")],
         outdoor_units=[OutdoorUnitPlacement(
-            40.0, 20.0, 0.0, "G01", room_id,
+            x_m=40.0, y_m=20.0, rotation_deg=0.0,
+            system_id="G01", project_room_id=room_id,
             component_id="outdoor-unit-1")],
         diffusers=[DiffuserPlacement(
             "D1", 2.0, 1.0, id="diffuser-1",
