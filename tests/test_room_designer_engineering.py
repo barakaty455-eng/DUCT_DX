@@ -409,6 +409,7 @@ def test_p4_room_designer_adapter_fails_closed_for_stale_or_unselected_results()
         },
     }
     assert p4_room_designer_spec({**base, "dependency_status": "STALE"}) is None
+    assert p4_room_designer_spec(base) is None
     assert p4_room_designer_spec({
         **base,
         "diffuser_result": {**base["diffuser_result"], "status": "no_candidate"},
