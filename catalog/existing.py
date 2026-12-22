@@ -80,7 +80,7 @@ DIFFUSER_CATALOG = {
 DIFFUSER_CATALOG_2026 = {
     "catalog_id": "al_andalosia_air_outlets_2026",
     "manufacturer": "Al-Andalosia",
-    "name": "Al-Andalosia Air Outlets 2026 (pending verification)",
+    "name": "Al-Andalosia Air Outlets 2026 (diffuser selection source)",
     "category": "diffuser",
     "version": "2026.12.21",
     "table_prefix": "al_andalosia_2026_",
@@ -183,6 +183,19 @@ def bootstrap_registry(
         dataset, manifest = load_packaged_catalog()
         validation_issues = validate_dataset(dataset, manifest)
         archive = manifest["source_archive"]
+        owner_authorization = manifest.get("project_owner_authorization") or {}
+        revision_owner_authorized = bool(
+            manifest.get("manufacturer") == "Al-Andalosia"
+            and dataset.get("catalog_id") == "al_andalosia_air_outlets_2026"
+            and manifest.get("catalog_version") == "2026-12-21-uploaded-datasheet-bundle"
+            and manifest.get("revision_status") == "approved_for_automatic_selection"
+            and manifest.get("automatic_selection_enabled") is True
+            and owner_authorization.get("approved") is True
+            and owner_authorization.get("approval_scope") == "catalog_revision_automatic_selection"
+            and owner_authorization.get("authorization_basis") == "explicit_project_owner_confirmation"
+            and bool(owner_authorization.get("rationale"))
+        )
+        diffuser_selection_enabled = revision_owner_authorized and not validation_issues
         entry = CatalogEntry(
             catalog_id=DIFFUSER_CATALOG_2026["catalog_id"],
             manufacturer=DIFFUSER_CATALOG_2026["manufacturer"],
@@ -201,6 +214,9 @@ def bootstrap_registry(
             validation_status=(
                 VALIDATION_VALID if not validation_issues else VALIDATION_UNVERIFIED
             ),
+            # This generic registry feeds SQLite equipment selection. The 2026
+            # diffuser data is packaged JSON, not SQLite equipment rows, so it
+            # remains disabled here and is consumed by DiffuserSelectionService.
             enabled=False,
             metadata={
                 "legacy": False,
@@ -220,6 +236,11 @@ def bootstrap_registry(
                     "round_ccd_supply remains outside the square source-review scope"
                 ),
                 "engineering_selection_approved": False,
+                "automatic_selection_approved": diffuser_selection_enabled,
+                "diffuser_selection_enabled": diffuser_selection_enabled,
+                "equipment_selection_enabled": False,
+                "revision_owner_authorized": revision_owner_authorized,
+                "manufacturer_verified": owner_authorization.get("manufacturer_verified") is True,
                 "source_dataset_path": (
                     "catalog/manufacturers/al_andalosia/2026/operating_points.json"
                 ),
@@ -228,7 +249,6 @@ def bootstrap_registry(
                 ),
                 "source_pdf_count": len(manifest["source_documents"]),
                 "source_operating_point_count": len(dataset["operating_points"]),
-                "automatic_selection_approved": False,
                 "transcription_status": "partial_owner_review_with_round_pending_review",
                 "structural_validation_errors": validation_issues,
             },

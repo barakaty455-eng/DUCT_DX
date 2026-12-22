@@ -10,7 +10,7 @@ This directory is the versioned source-of-truth boundary for the user-supplied A
 
 ## Application registration
 
-The application registry registers this dataset as a separate catalog version (`al_andalosia_air_outlets_2026`). Revision `2026-12-21-uploaded-datasheet-bundle` is enabled for automatic-selection workflows by explicit project-owner authorization. This is not manufacturer verification. Product-level data, field applicability, pressure basis, diagnostics, and engineering constraints remain subject to runtime selection checks. The source is not written into legacy SQLite selection tables; the legacy Al-Andalosia catalog remains unchanged.
+The dedicated `DiffuserSelectionService` registry loads this dataset as catalog version `al_andalosia_air_outlets_2026`. Revision `2026-12-21-uploaded-datasheet-bundle` is enabled for diffuser automatic-selection workflows by explicit project-owner authorization. This is not manufacturer verification. Product-level data, field applicability, pressure basis, diagnostics, and engineering constraints remain subject to runtime selection checks. The dataset intentionally remains disabled in the generic SQLite equipment-catalog registry because its 630 source rows are packaged JSON, not equipment rows in SQLite. The legacy Al-Andalosia diffuser catalog remains unchanged.
 
 ## Round CCD source reconciliation
 

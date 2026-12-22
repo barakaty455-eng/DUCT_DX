@@ -408,7 +408,7 @@ def test_signed_return_static_pressure_requires_explicit_negative_gauge_conventi
     )
 
 
-def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
+def test_2026_catalog_is_kept_out_of_sqlite_equipment_registry_but_enabled_for_diffuser_selection():
     import sqlite3
 
     from catalog.existing import bootstrap_registry
@@ -432,7 +432,11 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     assert entry.record_count == 630  # packaged source records, not SQLite rows
     assert entry.metadata["stored_in_database"] is False
     assert entry.metadata["source_operating_point_count"] == 630
-    assert entry.metadata["automatic_selection_approved"] is False
+    assert entry.metadata["automatic_selection_approved"] is True
+    assert entry.metadata["diffuser_selection_enabled"] is True
+    assert entry.metadata["equipment_selection_enabled"] is False
+    assert entry.metadata["revision_owner_authorized"] is True
+    assert entry.metadata["manufacturer_verified"] is False
     assert entry.metadata["source_data_user_reviewed"] is False
     assert entry.metadata["source_data_user_reviewed_record_count"] == 540
     assert entry.metadata["source_data_user_reviewed_families"] == [
