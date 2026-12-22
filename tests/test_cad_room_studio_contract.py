@@ -83,6 +83,33 @@ def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
         app.processEvents()
 
 
+
+
+def test_room_designer_passes_canonical_room_id_to_two_argument_diffuser_provider(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    canonical = service.accept("G01", (_candidate(),)).accepted[0]
+    calls = []
+
+    def provider(layout, project_room_id):
+        calls.append(project_room_id)
+        return None
+
+    designer = RoomDesignerDialog(
+        room_data=CADRoomStudioDialog._room_data(canonical),
+        system_id="G01",
+        project_room_id=canonical.project_room_id,
+        n_target_provider=provider,
+    )
+    try:
+        assert calls == [canonical.project_room_id]
+    finally:
+        designer.close()
+        app.processEvents()
+
+
 def test_cancelling_studio_rolls_back_live_canonical_geometry_and_room():
     app = QApplication.instance() or QApplication([])
     service = ProjectRoomService()
