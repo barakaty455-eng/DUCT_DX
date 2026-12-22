@@ -146,6 +146,12 @@ def return_placement_status(expected_quantity, placed_quantity):
 class Wall:
     length: float
     angle: float
+    wall_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    def __post_init__(self):
+        self.wall_id = str(self.wall_id or "").strip()
+        if not self.wall_id:
+            raise ValueError("Wall wall_id must be non-empty")
 
 
 @dataclass
@@ -156,6 +162,14 @@ class Opening:
     width: float = 0.90
     height: float = 2.10
     sill_height: float = 0.0
+    opening_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    wall_id: str = ""
+
+    def __post_init__(self):
+        self.opening_id = str(self.opening_id or "").strip()
+        self.wall_id = str(self.wall_id or "").strip()
+        if not self.opening_id:
+            raise ValueError("Opening opening_id must be non-empty")
 
 
 @dataclass
@@ -350,6 +364,14 @@ class Room:
             if not 0 <= opening.wall_index < len(self.geometry.walls):
                 errors.append(f"{label} references a missing wall.")
                 continue
+            wall = self.walls[opening.wall_index]
+            if opening.wall_id and opening.wall_id != wall.wall_id:
+                errors.append(
+                    f"{label} is no longer attached to its original wall; "
+                    "reassign it to the correct wall.")
+                continue
+            if not opening.wall_id:
+                opening.wall_id = wall.wall_id
             wall_length = self.geometry.walls[opening.wall_index].length_m
             values = (opening.offset, opening.width, opening.height,
                       opening.sill_height)
@@ -385,9 +407,14 @@ class Room:
             "wall_thickness": self.wall_thickness,
             "origin": list(self.origin),
             "next_diffuser_tag_number": self.next_diffuser_tag_number,
-            "walls": [{"length": w.length, "angle": w.angle} for w in self.walls],
+            "walls": [
+                {"wall_id": w.wall_id, "length": w.length, "angle": w.angle}
+                for w in self.walls
+            ],
             "openings": [
                 {
+                    "opening_id": o.opening_id,
+                    "wall_id": o.wall_id,
                     "kind": o.kind,
                     "wall_index": o.wall_index,
                     "offset": o.offset,
@@ -472,7 +499,13 @@ class Room:
             geometry_revision=d.get("geometry_revision"),
             height=float(saved_height),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
-            walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
+            walls=[
+                Wall(
+                    float(w["length"]), float(w["angle"]),
+                    wall_id=str(w.get("wall_id") or uuid.uuid4().hex),
+                )
+                for w in d.get("walls", [])
+            ],
             origin=tuple(float(value) for value in d.get("origin", (0.0, 0.0))),
             layout_stale=bool(d.get("layout_stale", False)),
             layout_validation_errors=list(
@@ -505,7 +538,16 @@ class Room:
                 offset=float(op["offset"]),
                 width=float(op.get("width", 0.9)),
                 height=float(op.get("height", 2.1)),
-                sill_height=float(op.get("sill_height", 0.0))
+                sill_height=float(op.get("sill_height", 0.0)),
+                opening_id=str(op.get("opening_id") or uuid.uuid4().hex),
+                wall_id=str(
+                    op.get("wall_id")
+                    or (
+                        r.walls[int(op["wall_index"])].wall_id
+                        if 0 <= int(op["wall_index"]) < len(r.walls)
+                        else ""
+                    )
+                ),
             )
             for op in d.get("openings", [])
         ]
@@ -847,8 +889,12 @@ class PlanView(QWidget):
     def delete_selected_wall(self):
         idx = self.selected_wall_idx
         if 0 <= idx < len(self.room.walls):
+            deleted_wall_id = self.room.walls[idx].wall_id
             del self.room.walls[idx]
-            self.room.openings = [op for op in self.room.openings if op.wall_index != idx]
+            self.room.openings = [
+                op for op in self.room.openings
+                if op.wall_id != deleted_wall_id and op.wall_index != idx
+            ]
             for op in self.room.openings:
                 if op.wall_index > idx:
                     op.wall_index -= 1
@@ -1220,7 +1266,10 @@ class PlanView(QWidget):
                     w = 0.90 if kind == "DOOR" else 1.20
                     h = 2.10 if kind == "DOOR" else 1.30
                     sill = 0.0 if kind == "DOOR" else 0.90
-                    self.room.openings.append(Opening(kind, wall_idx, round(offset, 2), w, h, sill))
+                    self.room.openings.append(Opening(
+                        kind, wall_idx, round(offset, 2), w, h, sill,
+                        wall_id=self.room.walls[wall_idx].wall_id,
+                    ))
                     self.mode = "SELECT"
                     if self.on_change:
                         self.on_change()
@@ -2774,7 +2823,10 @@ class RoomDesignerDialog(QDialog):
                 A = float(self.table.item(r, 1).text())
             except (ValueError, AttributeError):
                 L, A = 0.0, 0.0
-            walls.append(Wall(L, A))
+            previous_wall_id = (
+                self.room.walls[r].wall_id if r < len(self.room.walls) else ""
+            )
+            walls.append(Wall(L, A, wall_id=previous_wall_id or uuid.uuid4().hex))
         self.room.walls = walls
         self._invalidate_layout_if_geometry_changed()
         self.plan.set_room(self.room)
