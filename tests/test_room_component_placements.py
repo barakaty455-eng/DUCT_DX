@@ -12,6 +12,7 @@ from project_persistence import create_project_document, restore_project_state
 from room_designer import (
     DamperPlacement,
     IndoorUnitPlacement,
+    Opening,
     PlanView,
     Room,
     Wall,
@@ -155,3 +156,57 @@ def test_component_placement_rejects_outside_and_overlapping_footprints():
     assert not view.add_indoor_unit_at(2, 2)
     assert len(view.room.dampers) == 1
     assert view.room.indoor_units == []
+
+
+def test_door_and_window_keep_stable_wall_identity_after_save_restore():
+    room = Room(
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0, wall_id="wall-east"),
+            Wall(4.0, 90.0, wall_id="wall-north"),
+            Wall(6.0, 180.0, wall_id="wall-west"),
+            Wall(4.0, 270.0, wall_id="wall-south"),
+        ],
+        openings=[
+            Opening(
+                "DOOR", 0, 1.0, width=0.9, height=2.1,
+                opening_id="door-001", wall_id="wall-east",
+            ),
+            Opening(
+                "WINDOW", 1, 1.0, width=1.2, height=1.3,
+                sill_height=0.9, opening_id="window-001",
+                wall_id="wall-north",
+            ),
+        ],
+    )
+
+    restored = Room.from_dict(room.to_dict())
+
+    assert restored.walls[0].wall_id == "wall-east"
+    assert restored.walls[1].wall_id == "wall-north"
+    assert restored.openings[0].opening_id == "door-001"
+    assert restored.openings[0].wall_id == restored.walls[0].wall_id
+    assert restored.openings[1].opening_id == "window-001"
+    assert restored.openings[1].wall_id == restored.walls[1].wall_id
+    assert restored.validate_openings() == []
+
+
+def test_opening_does_not_silently_move_to_a_different_wall():
+    room = Room(
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0, wall_id="wall-east"),
+            Wall(4.0, 90.0, wall_id="wall-north"),
+        ],
+        openings=[
+            Opening(
+                "DOOR", 0, 1.0, opening_id="door-001",
+                wall_id="wall-north",
+            ),
+        ],
+    )
+
+    errors = room.validate_openings()
+
+    assert any("original wall" in error for error in errors)
+

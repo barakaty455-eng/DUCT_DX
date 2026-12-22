@@ -13,8 +13,11 @@ from integration.cad_room_studio_dialog import CADRoomStudioDialog
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from room_designer import (
     DiffuserPlacement,
+    IndoorUnitPlacement,
+    Opening,
     OutdoorUnitPlacement,
     Room,
+    RoomDesignerDialog,
     Wall,
 )
 from project_persistence import (
@@ -36,6 +39,97 @@ def _candidate(*, height=3.2):
         source_layers=("A-WALL",),
         ceiling_height_m=height,
     )
+
+
+
+
+def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    canonical = service.accept("G01", (_candidate(),)).accepted[0]
+    room_data = CADRoomStudioDialog._room_data(canonical)
+
+    designer = RoomDesignerDialog(
+        room_data=room_data,
+        system_id="G01",
+        project_room_id=canonical.project_room_id,
+        on_geometry_changed=lambda polygon, height: service.update_geometry(
+            "G01", canonical.project_room_id, polygon,
+            ceiling_height_m=height,
+        ),
+    )
+    try:
+        designer.tabs.setCurrentIndex(designer.TAB_3D)
+        assert designer.view3d.room is designer.room
+        designer.room.walls[0].length = 7.0
+        designer.room.walls[2].length = 7.0
+        designer._invalidate_layout_if_geometry_changed()
+        designer._update_3d()
+        assert designer.view3d.room is designer.room
+        assert designer.view3d.room.geometry.vertices == designer.room.geometry.vertices
+
+        updated = service.find_room(canonical.project_room_id)
+        assert updated is not None
+        assert updated.geometry_revision == canonical.geometry_revision + 1
+        assert updated.exterior_polygon_m == (
+            (0.0, 0.0), (7.0, 0.0), (7.0, 4.0), (0.0, 4.0))
+        assert designer.room.geometry_revision == updated.geometry_revision
+        assert designer.room.layout_stale is True
+        assert designer.room.air_distribution_screening["stale"] is True
+    finally:
+        designer.close()
+        app.processEvents()
+
+
+
+
+def test_room_designer_passes_canonical_room_id_to_two_argument_diffuser_provider(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    canonical = service.accept("G01", (_candidate(),)).accepted[0]
+    calls = []
+
+    def provider(layout, project_room_id):
+        calls.append(project_room_id)
+        return None
+
+    designer = RoomDesignerDialog(
+        room_data=CADRoomStudioDialog._room_data(canonical),
+        system_id="G01",
+        project_room_id=canonical.project_room_id,
+        n_target_provider=provider,
+    )
+    try:
+        assert calls == [canonical.project_room_id]
+    finally:
+        designer.close()
+        app.processEvents()
+
+
+def test_cancelling_studio_rolls_back_live_canonical_geometry_and_room():
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    dialog = CADRoomStudioDialog(
+        project_room_service=service,
+        system_id="G01",
+        system_cfm=500.0,
+        system_name="G01",
+    )
+    snapshot = service.create_snapshot()
+    accepted = service.accept("G01", (_candidate(),)).accepted[0]
+    dialog._project_room_snapshot = snapshot
+    dialog.project_room = accepted
+
+    dialog.reject()
+    app.processEvents()
+
+    assert service.find_room(accepted.project_room_id) is None
+    assert service.list_rooms("G01") == ()
+    dialog.close()
 
 
 def test_canonical_room_id_exists_before_designer_room_data_is_built():
@@ -87,6 +181,63 @@ def test_previous_designer_height_cannot_override_missing_canonical_height():
     with pytest.raises(ValueError, match="Ceiling height is missing"):
         CADRoomStudioDialog._room_data(canonical, previous)
 
+
+
+
+def test_room_components_and_openings_keep_ids_across_project_close_reopen():
+    app = QApplication.instance() or QApplication([])
+    room_id = "canonical-roundtrip-room"
+    room = Room(
+        name="Roundtrip room",
+        canonical_room_id=room_id,
+        system_id="G01",
+        geometry_revision=3,
+        height=3.2,
+        walls=[
+            Wall(6.0, 0.0, wall_id="wall-1"),
+            Wall(4.0, 90.0, wall_id="wall-2"),
+            Wall(6.0, 180.0, wall_id="wall-3"),
+            Wall(4.0, 270.0, wall_id="wall-4"),
+        ],
+        openings=[
+            Opening("DOOR", 0, 1.0, opening_id="door-1", wall_id="wall-1"),
+            Opening(
+                "WINDOW", 1, 1.0, width=1.2, height=1.3,
+                sill_height=0.9, opening_id="window-1", wall_id="wall-2",
+            ),
+        ],
+        indoor_units=[IndoorUnitPlacement(
+            2.0, 2.0, 90.0, indoor_unit_id="indoor-unit-1")],
+        outdoor_units=[OutdoorUnitPlacement(
+            x_m=40.0, y_m=20.0, rotation_deg=0.0,
+            system_id="G01", project_room_id=room_id,
+            component_id="outdoor-unit-1")],
+        diffusers=[DiffuserPlacement(
+            "D1", 2.0, 1.0, id="diffuser-1",
+            canonical_room_id=room_id, geometry_revision=3)],
+    )
+    document = create_project_document(
+        {"G01": {"cad_room_data": room.to_dict()}},
+        settings={},
+        systems=[],
+        project_name="CAD Studio component identity roundtrip",
+    )
+    reopened = json.loads(json.dumps(document))
+    restored_cart, _, _, _ = restore_project_state(reopened)
+    restored = Room.from_dict(restored_cart["G01"]["cad_room_data"])
+
+    assert [wall.wall_id for wall in restored.walls] == [
+        "wall-1", "wall-2", "wall-3", "wall-4"]
+    assert [opening.opening_id for opening in restored.openings] == [
+        "door-1", "window-1"]
+    assert [opening.wall_id for opening in restored.openings] == [
+        "wall-1", "wall-2"]
+    assert restored.indoor_units[0].indoor_unit_id == "indoor-unit-1"
+    assert restored.outdoor_units[0].component_id == "outdoor-unit-1"
+    assert restored.diffusers[0].id == "diffuser-1"
+    assert restored.canonical_room_id == room_id
+    assert restored.geometry_revision == 3
+    assert restored.validate_openings() == []
 
 def test_site_outdoor_unit_round_trips_outside_room_with_stable_identity():
     room_id = "canonical-room-001"

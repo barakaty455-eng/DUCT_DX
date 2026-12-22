@@ -146,6 +146,12 @@ def return_placement_status(expected_quantity, placed_quantity):
 class Wall:
     length: float
     angle: float
+    wall_id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
+
+    def __post_init__(self):
+        self.wall_id = str(self.wall_id or "").strip()
+        if not self.wall_id:
+            raise ValueError("Wall wall_id must be non-empty")
 
 
 @dataclass
@@ -156,6 +162,14 @@ class Opening:
     width: float = 0.90
     height: float = 2.10
     sill_height: float = 0.0
+    opening_id: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False)
+    wall_id: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        self.opening_id = str(self.opening_id or "").strip()
+        self.wall_id = str(self.wall_id or "").strip()
+        if not self.opening_id:
+            raise ValueError("Opening opening_id must be non-empty")
 
 
 @dataclass
@@ -337,6 +351,9 @@ class Room:
         errors = self.geometry.validate()
         if len(self.walls) < 3:
             errors.insert(0, "The room must have at least three walls.")
+        wall_ids = [wall.wall_id for wall in self.walls]
+        if len(wall_ids) != len(set(wall_ids)):
+            errors.append("Wall identities must be unique within the room.")
         if self.walls and not self.is_closed() and len(self.walls) >= 3:
             errors.append(
                 f"Room is not closed (gap: {self.closure_error():.2f} m). "
@@ -345,11 +362,22 @@ class Room:
 
     def validate_openings(self):
         errors = []
+        opening_ids = [opening.opening_id for opening in self.openings]
+        if len(opening_ids) != len(set(opening_ids)):
+            errors.append("Door/Window identities must be unique within the room.")
         for index, opening in enumerate(self.openings):
             label = f"Opening {index + 1}"
             if not 0 <= opening.wall_index < len(self.geometry.walls):
                 errors.append(f"{label} references a missing wall.")
                 continue
+            wall = self.walls[opening.wall_index]
+            if opening.wall_id and opening.wall_id != wall.wall_id:
+                errors.append(
+                    f"{label} is no longer attached to its original wall; "
+                    "reassign it to the correct wall.")
+                continue
+            if not opening.wall_id:
+                opening.wall_id = wall.wall_id
             wall_length = self.geometry.walls[opening.wall_index].length_m
             values = (opening.offset, opening.width, opening.height,
                       opening.sill_height)
@@ -385,9 +413,14 @@ class Room:
             "wall_thickness": self.wall_thickness,
             "origin": list(self.origin),
             "next_diffuser_tag_number": self.next_diffuser_tag_number,
-            "walls": [{"length": w.length, "angle": w.angle} for w in self.walls],
+            "walls": [
+                {"wall_id": w.wall_id, "length": w.length, "angle": w.angle}
+                for w in self.walls
+            ],
             "openings": [
                 {
+                    "opening_id": o.opening_id,
+                    "wall_id": o.wall_id,
                     "kind": o.kind,
                     "wall_index": o.wall_index,
                     "offset": o.offset,
@@ -472,7 +505,13 @@ class Room:
             geometry_revision=d.get("geometry_revision"),
             height=float(saved_height),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
-            walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
+            walls=[
+                Wall(
+                    float(w["length"]), float(w["angle"]),
+                    wall_id=str(w.get("wall_id") or uuid.uuid4().hex),
+                )
+                for w in d.get("walls", [])
+            ],
             origin=tuple(float(value) for value in d.get("origin", (0.0, 0.0))),
             layout_stale=bool(d.get("layout_stale", False)),
             layout_validation_errors=list(
@@ -505,7 +544,16 @@ class Room:
                 offset=float(op["offset"]),
                 width=float(op.get("width", 0.9)),
                 height=float(op.get("height", 2.1)),
-                sill_height=float(op.get("sill_height", 0.0))
+                sill_height=float(op.get("sill_height", 0.0)),
+                opening_id=str(op.get("opening_id") or uuid.uuid4().hex),
+                wall_id=str(
+                    op.get("wall_id")
+                    or (
+                        r.walls[int(op["wall_index"])].wall_id
+                        if 0 <= int(op["wall_index"]) < len(r.walls)
+                        else ""
+                    )
+                ),
             )
             for op in d.get("openings", [])
         ]
@@ -847,8 +895,12 @@ class PlanView(QWidget):
     def delete_selected_wall(self):
         idx = self.selected_wall_idx
         if 0 <= idx < len(self.room.walls):
+            deleted_wall_id = self.room.walls[idx].wall_id
             del self.room.walls[idx]
-            self.room.openings = [op for op in self.room.openings if op.wall_index != idx]
+            self.room.openings = [
+                op for op in self.room.openings
+                if op.wall_id != deleted_wall_id and op.wall_index != idx
+            ]
             for op in self.room.openings:
                 if op.wall_index > idx:
                     op.wall_index -= 1
@@ -1220,7 +1272,10 @@ class PlanView(QWidget):
                     w = 0.90 if kind == "DOOR" else 1.20
                     h = 2.10 if kind == "DOOR" else 1.30
                     sill = 0.0 if kind == "DOOR" else 0.90
-                    self.room.openings.append(Opening(kind, wall_idx, round(offset, 2), w, h, sill))
+                    self.room.openings.append(Opening(
+                        kind, wall_idx, round(offset, 2), w, h, sill,
+                        wall_id=self.room.walls[wall_idx].wall_id,
+                    ))
                     self.mode = "SELECT"
                     if self.on_change:
                         self.on_change()
@@ -1601,7 +1656,9 @@ class PlanView(QWidget):
             return
 
         for op in self.room.openings:
-            if op.wall_index >= n:
+            if not 0 <= op.wall_index < n:
+                continue
+            if op.wall_id and op.wall_id != self.room.walls[op.wall_index].wall_id:
                 continue
             p1, p2 = pts[op.wall_index], pts[op.wall_index + 1]
             dx, dy = p2[0] - p1[0], p2[1] - p1[1]
@@ -1739,6 +1796,7 @@ class PlanView(QWidget):
 class View3D(QWidget):
     def __init__(self):
         super().__init__()
+        self.room = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         if HAS_3D:
@@ -1769,6 +1827,9 @@ class View3D(QWidget):
         super().closeEvent(event)
 
     def set_room(self, room):
+        # Retain the exact shared domain object even when VTK is unavailable;
+        # the 2D and 3D views must never maintain separate room geometries.
+        self.room = room
         if not self.plotter:
             return
         self.plotter.clear()
@@ -1800,7 +1861,11 @@ class View3D(QWidget):
 
             angle_deg = math.degrees(math.atan2(dy, dx))
             wall_openings = sorted(
-                [op for op in room.openings if op.wall_index == i],
+                [
+                    op for op in room.openings
+                    if op.wall_index == i
+                    and (not op.wall_id or op.wall_id == room.walls[i].wall_id)
+                ],
                 key=lambda o: o.offset
             )
 
@@ -1860,6 +1925,7 @@ class RoomDesignerDialog(QDialog):
                  min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
                  system_id: str | None = None,
                  project_room_id: str | None = None,
+                 on_geometry_changed: Callable | None = None,
                  allow_demo_room: bool = False):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
@@ -1869,6 +1935,7 @@ class RoomDesignerDialog(QDialog):
         self.system_id = str(system_id or "")
         self.project_room_id = str(
             project_room_id or (room_data or {}).get("canonical_room_id") or "")
+        self.on_geometry_changed = on_geometry_changed
         self.n_target = n_target
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
@@ -1910,8 +1977,7 @@ class RoomDesignerDialog(QDialog):
                 self.room.name = system_name
 
         if self.n_target_provider is not None and self.room.geometry.is_valid:
-            self._apply_diffuser_spec(self.n_target_provider(
-                room_layout_from_cad(self.room.to_dict())))
+            self._apply_diffuser_spec(self._resolve_n_target_spec())
             if hasattr(self, "plan"):
                 self.plan.face_half_extent_m = self.face_half_extent_m
 
@@ -1979,6 +2045,30 @@ class RoomDesignerDialog(QDialog):
             view3d.close_plotter()
         super().closeEvent(event)
 
+    def _resolve_n_target_spec(self):
+        """Call legacy one-argument or canonical-room-aware two-argument providers."""
+        if self.n_target_provider is None:
+            return None
+        layout = room_layout_from_cad(self.room.to_dict())
+        import inspect
+        try:
+            parameters = tuple(inspect.signature(self.n_target_provider).parameters.values())
+        except (TypeError, ValueError):
+            parameters = ()
+        accepts_room_id = (
+            any(item.kind is inspect.Parameter.VAR_POSITIONAL for item in parameters)
+            or len([
+                item for item in parameters
+                if item.kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]) >= 2
+        )
+        if accepts_room_id:
+            return self.n_target_provider(layout, self.project_room_id)
+        return self.n_target_provider(layout)
+
     def _apply_diffuser_spec(self, spec):
         if spec is None:
             self.active_spec = None
@@ -2033,7 +2123,8 @@ class RoomDesignerDialog(QDialog):
             **dict(decision.metadata),
         }
         from diffuser_calculator import option_key
-        self.active_option_key = option_key(spec)
+        self.active_option_key = str(
+            getattr(spec, "selection_key", "") or option_key(spec))
         self.active_throw_basis = str(
             decision.metadata.get("method") or decision.status
         )
@@ -2100,6 +2191,39 @@ class RoomDesignerDialog(QDialog):
                     self.room.geometry_revision or 0) + 1
                 self._mark_canonical_placements_stale(
                     f"Canonical room geometry changed to revision {self.room.geometry_revision}.")
+                screening = dict(self.room.air_distribution_screening or {})
+                screening["stale"] = True
+                screening["stale_reason"] = (
+                    f"Room geometry changed to revision {self.room.geometry_revision}; "
+                    "revalidate diffuser throw and spatial coverage.")
+                self.room.air_distribution_screening = screening
+                self.room.layout_stale = True
+                self.layout_stale = True
+                if self.on_geometry_changed is not None:
+                    try:
+                        canonical = self.on_geometry_changed(
+                            tuple(self.room.geometry.vertices),
+                            float(self.room.height),
+                        )
+                        if canonical is not None:
+                            if canonical.project_room_id != self.room.canonical_room_id:
+                                raise ValueError(
+                                    "Live geometry sync returned a different canonical room.")
+                            self.room.geometry_revision = int(canonical.geometry_revision)
+                        if self.n_target_provider is not None:
+                            # Re-evaluate the selected diffuser against the edited
+                            # room dimensions/height. Existing placements remain
+                            # stale until they are revalidated or recreated.
+                            current_spec = self._resolve_n_target_spec()
+                            self._apply_diffuser_spec(current_spec)
+                    except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+                        self.room.layout_stale = True
+                        self.layout_stale = True
+                        self.layout_validation_errors = list(dict.fromkeys(
+                            [*self.layout_validation_errors,
+                             f"Live canonical geometry sync failed: {exc}"]))
+                        self.room.layout_validation_errors = list(
+                            self.layout_validation_errors)
             self._last_geometry_signature = signature
 
     def build_ui(self):
@@ -2744,7 +2868,10 @@ class RoomDesignerDialog(QDialog):
                 A = float(self.table.item(r, 1).text())
             except (ValueError, AttributeError):
                 L, A = 0.0, 0.0
-            walls.append(Wall(L, A))
+            previous_wall_id = (
+                self.room.walls[r].wall_id if r < len(self.room.walls) else ""
+            )
+            walls.append(Wall(L, A, wall_id=previous_wall_id or uuid.uuid4().hex))
         self.room.walls = walls
         self._invalidate_layout_if_geometry_changed()
         self.plan.set_room(self.room)
@@ -2821,10 +2948,12 @@ class RoomDesignerDialog(QDialog):
         )
         from room_designer_engineering import room_layout_apply_blockers
 
+        validation_errors = list(dict.fromkeys(
+            [*self.layout_validation_errors, *self.room.validate_openings()]))
         blockers = room_layout_apply_blockers(
             geometry_valid=geometry_valid,
             layout_stale=self.layout_stale,
-            validation_errors=self.layout_validation_errors,
+            validation_errors=validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
             active_operating_point_signature=self.active_operating_point_signature,
@@ -2945,13 +3074,14 @@ class RoomDesignerDialog(QDialog):
 
     def get_result_data(self):
         room_w_ft, room_l_ft, _ = self.room.equivalent_rect_ft()
+        validation_errors = list(dict.fromkeys(
+            [*self.layout_validation_errors, *self.room.validate_openings()]))
+        self.layout_stale = bool(self.layout_stale or validation_errors)
         self.room.layout_stale = self.layout_stale
-        self.room.layout_validation_errors = list(
-            self.layout_validation_errors)
+        self.room.layout_validation_errors = validation_errors
         room_dict = self.room.to_dict()
         room_dict["layout_stale"] = self.layout_stale
-        room_dict["layout_validation_errors"] = list(
-            self.layout_validation_errors)
+        room_dict["layout_validation_errors"] = list(validation_errors)
         room_dict["engineering_status"] = "PRELIMINARY"
         screening = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
@@ -2972,7 +3102,7 @@ class RoomDesignerDialog(QDialog):
         apply_blockers = room_layout_apply_blockers(
             geometry_valid=self.room.geometry.is_valid,
             layout_stale=self.layout_stale,
-            validation_errors=self.layout_validation_errors,
+            validation_errors=validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
             active_operating_point_signature=self.active_operating_point_signature,
@@ -2995,7 +3125,7 @@ class RoomDesignerDialog(QDialog):
             "geometry_valid": self.room.geometry.is_valid,
             "geometry_errors": self.room.geometry.validate(),
             "layout_stale": self.layout_stale,
-            "layout_validation_errors": list(self.layout_validation_errors),
+            "layout_validation_errors": list(validation_errors),
             "engineering_status": "PRELIMINARY",
             "selected_diffuser_option_key": self.active_option_key,
             "selected_operating_point_signature": self.active_operating_point_signature,

@@ -210,4 +210,77 @@ __all__ = [
     "ThrowDecision",
     "resolve_room_designer_throw",
     "room_layout_apply_blockers",
+    "P4RoomDesignerDiffuserSpec",
+    "p4_room_designer_spec",
 ]
+
+
+@dataclass(frozen=True)
+class P4RoomDesignerDiffuserSpec:
+    """Minimal, explicit adapter from a selected P4 room result to Room Designer."""
+
+    kind: str
+    size_label: str
+    cfm_per_unit: float
+    qty: int
+    model: str
+    selection_key: str
+    verification_status: str = "transcribed_needs_vendor_confirmation"
+    throw_basis_verified: bool = False
+    throw_data_complete: bool = False
+    throw_t50_ft: float | None = None
+
+
+def p4_room_designer_spec(room_result: dict[str, Any]) -> P4RoomDesignerDiffuserSpec | None:
+    """Adapt only a current, selected P4 result; never infer a legacy candidate."""
+    if not isinstance(room_result, dict):
+        return None
+    raw = room_result.get("diffuser_result")
+    if not isinstance(raw, dict) or str(raw.get("status") or "") != "selected":
+        return None
+    if str(room_result.get("dependency_status") or "").upper() != "CURRENT":
+        return None
+    family = str(raw.get("family") or "")
+    kind = {
+        "CCD-supply": "round",
+        "4SCD": "square",
+        "3SCD": "square3",
+    }.get(family)
+    model = str(raw.get("model_id") or "").strip()
+    size = str(raw.get("neck_size") or "").strip()
+    airflow = _positive(raw.get("airflow_per_diffuser_cfm"))
+    quantity = raw.get("quantity")
+    if (
+        kind is None or not model or not size or airflow is None
+        or isinstance(quantity, bool) or not isinstance(quantity, int)
+        or quantity < 1
+    ):
+        return None
+    catalog_id = str(raw.get("catalog_id") or "unknown")
+    catalog_version = str(raw.get("catalog_version") or "unknown")
+    fingerprint_value = str(
+        room_result.get("result_fingerprint")
+        or raw.get("result_fingerprint")
+        or ""
+    )
+    if not fingerprint_value:
+        return None
+    selection_key = (
+        f"P4|{catalog_id}|{catalog_version}|{model}|{size}|{quantity}|"
+        f"{fingerprint_value}"
+    )
+    candidate = raw.get("candidate")
+    candidate = candidate if isinstance(candidate, dict) else {}
+    verification = str(
+        candidate.get("verification_status")
+        or "transcribed_needs_vendor_confirmation"
+    )
+    return P4RoomDesignerDiffuserSpec(
+        kind=kind,
+        size_label=size,
+        cfm_per_unit=airflow,
+        qty=quantity,
+        model=model,
+        selection_key=selection_key,
+        verification_status=verification,
+    )
