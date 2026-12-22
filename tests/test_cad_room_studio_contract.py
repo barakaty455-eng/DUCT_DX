@@ -9,6 +9,8 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtWidgets import QApplication
+
 from integration.cad_room_studio_dialog import CADRoomStudioDialog
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from room_designer import (
@@ -83,6 +85,39 @@ def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
         app.processEvents()
 
 
+
+
+def test_auto_distribution_revalidates_p4_provider_with_canonical_room_id(monkeypatch):
+    import room_designer
+
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    monkeypatch.setattr(
+        room_designer.QMessageBox, "warning",
+        lambda *args, **kwargs: room_designer.QMessageBox.Ok,
+    )
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    canonical = service.accept("G01", (_candidate(),)).accepted[0]
+    calls = []
+
+    def provider(layout, project_room_id):
+        calls.append(project_room_id)
+        return None
+
+    designer = RoomDesignerDialog(
+        room_data=CADRoomStudioDialog._room_data(canonical),
+        system_id="G01",
+        project_room_id=canonical.project_room_id,
+        n_target_provider=provider,
+    )
+    try:
+        calls.clear()
+        designer.active_spec = None
+        designer.auto_distribute_diffusers()
+        assert calls == [canonical.project_room_id]
+    finally:
+        designer.close()
+        app.processEvents()
 
 
 def test_room_designer_passes_canonical_room_id_to_two_argument_diffuser_provider(monkeypatch):
@@ -401,14 +436,15 @@ def test_geometry_revision_change_invalidates_saved_diffuser_results():
         "selected_option_key": "catalog:option-123",
         "operating_point_signature": "catalog:option-123|CFM=450",
     }
-    service.record_dependency(
-        canonical.project_room_id,
-        "diffuser",
-        revision=1,
-        input_value=placement_snapshot,
-        result_value=placement_snapshot,
-        upstream={"geometry": canonical.geometry_revision},
-    )
+    for kind in ("equipment", "diffuser", "duct", "report"):
+        service.record_dependency(
+            canonical.project_room_id,
+            kind,
+            revision=1,
+            input_value=placement_snapshot,
+            result_value=placement_snapshot,
+            upstream={"geometry": canonical.geometry_revision},
+        )
 
     updated = service.update_geometry(
         "G01",
@@ -419,5 +455,7 @@ def test_geometry_revision_change_invalidates_saved_diffuser_results():
 
     assert updated.project_room_id == canonical.project_room_id
     assert updated.geometry_revision == canonical.geometry_revision + 1
-    assert service.dependency_state(canonical.project_room_id)["diffuser"]["status"] != (
-        "CURRENT")
+    dependencies = service.dependency_state(canonical.project_room_id)
+    for kind in ("equipment", "diffuser", "duct", "report"):
+        assert dependencies[kind]["status"] != "CURRENT"
+        assert dependencies[kind]["result_fingerprint"]
