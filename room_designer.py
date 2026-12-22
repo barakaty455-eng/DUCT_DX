@@ -1794,6 +1794,7 @@ class PlanView(QWidget):
 class View3D(QWidget):
     def __init__(self):
         super().__init__()
+        self.room = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         if HAS_3D:
@@ -1824,6 +1825,9 @@ class View3D(QWidget):
         super().closeEvent(event)
 
     def set_room(self, room):
+        # Retain the exact shared domain object even when VTK is unavailable;
+        # the 2D and 3D views must never maintain separate room geometries.
+        self.room = room
         if not self.plotter:
             return
         self.plotter.clear()
