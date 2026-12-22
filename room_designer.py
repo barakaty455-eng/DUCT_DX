@@ -1656,7 +1656,7 @@ class PlanView(QWidget):
             return
 
         for op in self.room.openings:
-            if op.wall_index >= n:
+            if not 0 <= op.wall_index < n:
                 continue
             if op.wall_id and op.wall_id != self.room.walls[op.wall_index].wall_id:
                 continue
