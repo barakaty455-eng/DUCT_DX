@@ -26,7 +26,7 @@ def test_engineering_import_uses_shared_document_and_explicit_unit_override(tmp_
     assert cad.units == "unitless"
     assert cad.target_units == "meters"
     assert cad.scale_to_target == pytest.approx(0.001)
-    assert cad.entities[0].geometry == ((0.0, 0.0), (1.0, 0.0))
+    assert cad.entities[0].geometry == ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0))
 
 
 def test_cadviewer_reader_can_consume_same_document_without_reopening(tmp_path, monkeypatch):

@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -102,16 +102,6 @@ def test_cad_capture_uses_explicit_sync_adapter_and_preserves_provenance(
         )],
     ).accepted[0]
 
-    class WorkspaceDialog:
-        workspace_result = workspace
-
-        def __init__(self, _parent):
-            pass
-
-        def exec(self):
-            return QDialog.Accepted
-
-    monkeypatch.setattr(main, "CADWorkspaceDialog", WorkspaceDialog)
     _install_cad_dialog_inputs(
         monkeypatch, main, source_ids=["CAD-ROOM-01"], handles=[handle],
     )
@@ -133,7 +123,7 @@ def test_cad_capture_uses_explicit_sync_adapter_and_preserves_provenance(
         lambda *_args, **_kwargs: pytest.fail("CAD capture bypassed the synchronization adapter"),
     )
 
-    window.open_cad_workspace_for_current_system()
+    window._synchronize_cad_workspace(workspace, "SYS-1")
 
     assert not warnings
     assert len(calls) == 1
@@ -171,22 +161,12 @@ def test_cad_capture_leaves_unmapped_candidate_unlinked(qapp, monkeypatch, tmp_p
         )],
     ).accepted[0]
 
-    class WorkspaceDialog:
-        workspace_result = workspace
-
-        def __init__(self, _parent):
-            pass
-
-        def exec(self):
-            return QDialog.Accepted
-
-    monkeypatch.setattr(main, "CADWorkspaceDialog", WorkspaceDialog)
     _install_cad_dialog_inputs(
         monkeypatch, main,
         source_ids=["CAD-ROOM-01", ""],
         handles=[handle],
     )
-    window.open_cad_workspace_for_current_system()
+    window._synchronize_cad_workspace(workspace, "SYS-1")
 
     rooms = window.project_room_service.list_rooms("SYS-1")
     assert len(rooms) == 2
@@ -204,16 +184,6 @@ def test_failed_cad_synchronization_rolls_back_registry(qapp, monkeypatch, tmp_p
     _drawing_path, _handle, workspace = _cad_workspace(tmp_path)
     window = _app_with_system(main)
 
-    class WorkspaceDialog:
-        workspace_result = workspace
-
-        def __init__(self, _parent):
-            pass
-
-        def exec(self):
-            return QDialog.Accepted
-
-    monkeypatch.setattr(main, "CADWorkspaceDialog", WorkspaceDialog)
     _install_cad_dialog_inputs(
         monkeypatch, main,
         source_ids=["CAD-ROOM-01"],
@@ -226,7 +196,7 @@ def test_failed_cad_synchronization_rolls_back_registry(qapp, monkeypatch, tmp_p
     )
     before = window.project_room_service.to_dict()
 
-    window.open_cad_workspace_for_current_system()
+    window._synchronize_cad_workspace(workspace, "SYS-1")
 
     assert warnings
     assert window.project_room_service.to_dict() == before
@@ -370,6 +340,24 @@ def test_hap_registry_sync_failure_rolls_back_and_shows_reason(qapp, monkeypatch
     dialog.close()
 
 
+def test_legacy_cad_workspace_entrypoint_redirects_to_current_room_studio(
+    qapp, monkeypatch,
+):
+    import main
+
+    window = _app_with_system(main)
+    calls = []
+    monkeypatch.setattr(
+        window,
+        "open_cad_room_studio_for_current_system",
+        lambda: calls.append("studio"),
+    )
+    window.open_cad_workspace_for_current_system()
+
+    assert calls == ["studio"]
+    _close_window(window)
+
+
 def test_production_room_paths_cannot_bypass_synchronization_adapters():
     import main
     from integration.room_registry_dialog import RoomRegistryDialog
@@ -379,7 +367,8 @@ def test_production_room_paths_cannot_bypass_synchronization_adapters():
     hap_import_path = inspect.getsource(main.App._record_hap_import)
     hap_mapping_path = inspect.getsource(RoomRegistryDialog._confirm_hap)
 
-    assert "_synchronize_cad_workspace" in cad_entry
+    assert "open_cad_room_studio_for_current_system" in cad_entry
+    assert "_synchronize_cad_workspace" not in cad_entry
     assert "synchronize_cad_rooms" in cad_path
     assert ".accept(" not in cad_path
     assert "synchronize_hap_rooms" in hap_import_path

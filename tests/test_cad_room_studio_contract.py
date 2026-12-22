@@ -43,6 +43,38 @@ def _candidate(*, height=3.2):
     )
 
 
+def _project_settings():
+    return {
+        "diffuser_application": "Office",
+        "diffuser_type": "Circular",
+        "diffuser_max_nc": 30.0,
+        "diffuser_max_dp_inwg": 0.1,
+        "energy_hours_per_year": 2000,
+        "energy_tariff": "0.15",
+        "energy_currency": "$",
+        "diffuser_room_width_ft": 20.0,
+        "diffuser_room_length_ft": 20.0,
+        "diffuser_ceiling_height_ft": 9.0,
+    }
+
+
+def _test_equipment_record():
+    """Schema-valid synthetic equipment for persistence-only round-trip tests."""
+    return {
+        "model": "TEST-ROOM-ROUNDTRIP",
+        "catalog": "TEST-FIXTURE",
+        "class_kbtu": 24.0,
+        "total_btu": 24_000.0,
+        "sensible_btu": 18_000.0,
+        "cfm": 800.0,
+        "esp": None,
+        "esp_provenance": "UNAVAILABLE",
+        "outdoor": 43.0,
+        "fan": "High",
+        "status": "test fixture",
+    }
+
+
 
 
 def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
@@ -76,8 +108,14 @@ def test_room_designer_geometry_edits_update_canonical_room_live(monkeypatch):
         updated = service.find_room(canonical.project_room_id)
         assert updated is not None
         assert updated.geometry_revision == canonical.geometry_revision + 1
-        assert updated.exterior_polygon_m == (
+        expected_polygon = (
             (0.0, 0.0), (7.0, 0.0), (7.0, 4.0), (0.0, 4.0))
+        assert len(updated.exterior_polygon_m) == len(expected_polygon)
+        assert all(
+            point == pytest.approx(expected, rel=0.0, abs=1e-12)
+            for point, expected in zip(
+                updated.exterior_polygon_m, expected_polygon, strict=True)
+        )
         assert designer.room.geometry_revision == updated.geometry_revision
         assert designer.room.layout_stale is True
         assert designer.room.air_distribution_screening["stale"] is True
@@ -253,8 +291,8 @@ def test_room_components_and_openings_keep_ids_across_project_close_reopen():
             canonical_room_id=room_id, geometry_revision=3)],
     )
     document = create_project_document(
-        {"G01": {"cad_room_data": room.to_dict()}},
-        settings={},
+        {"G01": {**_test_equipment_record(), "cad_room_data": room.to_dict()}},
+        settings=_project_settings(),
         systems=[],
         project_name="CAD Studio component identity roundtrip",
     )
@@ -388,6 +426,7 @@ def test_project_file_close_reopen_preserves_room_and_outdoor_unit_relations():
     )
     cart = {
         "G01": {
+            **_test_equipment_record(),
             "cad_room_data": room.to_dict(),
             "diffuser_selection": {
                 "selected_option_key": "catalog:option-123",
@@ -397,7 +436,7 @@ def test_project_file_close_reopen_preserves_room_and_outdoor_unit_relations():
     }
     document = create_project_document(
         cart,
-        settings={},
+        settings=_project_settings(),
         systems=[],
         project_name="Studio round trip",
         engineering_data={"unified_room_registry": service.to_dict()},

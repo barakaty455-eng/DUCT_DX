@@ -18,6 +18,10 @@ except ImportError:  # pragma: no cover - exercised in minimal installations
 
 _UNIT_CODES = {0: "unitless", 1: "inches", 2: "feet", 4: "millimeters", 5: "centimeters", 6: "meters"}
 _UNIT_TO_CODE = {value: key for key, value in _UNIT_CODES.items()}
+_UNIT_ALIASES = {
+    "mm": "millimeters", "cm": "centimeters", "m": "meters",
+    "in": "inches", "ft": "feet",
+}
 _UNIT_TO_IN = {"unitless": 1.0, "inches": 1.0, "feet": 12.0, "millimeters": 1 / 25.4, "centimeters": 10 / 25.4, "meters": 1000 / 25.4}
 _SUPPORTED = {kind.value for kind in CadEntityKind if kind is not CadEntityKind.UNSUPPORTED}
 
@@ -92,9 +96,10 @@ def import_dxf(path: str | Path, *, target_units: str = "inches", max_bytes: int
     units = _UNIT_CODES.get(code, "unitless")
     effective_units = units
     if units == "unitless" and source_units_override is not None:
-        if source_units_override not in _UNIT_TO_IN or source_units_override == "unitless":
+        override = _UNIT_ALIASES.get(source_units_override, source_units_override)
+        if override not in _UNIT_TO_IN or override == "unitless":
             raise ValueError(f"Unsupported source unit override: {source_units_override}")
-        effective_units = source_units_override
+        effective_units = override
     scale = (
         1.0 if effective_units == "unitless"
         else _UNIT_TO_IN[effective_units] / _UNIT_TO_IN[target_units]
