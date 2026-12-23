@@ -195,6 +195,10 @@ class CADWorkspaceDialog(QDialog):
         self._accept_waiting_worker = worker
         try:
             finished.connect(self._refresh_accept_after_worker, Qt.ConnectionType.QueuedConnection)
+            # The thread may finish after the running check but before the
+            # signal connection. Recheck after connecting to close that race.
+            if not worker.isRunning():
+                QTimer.singleShot(0, self._refresh_accept_after_worker)
         except (AttributeError, RuntimeError, TypeError):
             self._accept_waiting_worker = None
 

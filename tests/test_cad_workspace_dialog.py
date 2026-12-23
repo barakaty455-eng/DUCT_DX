@@ -161,7 +161,7 @@ def test_accept_button_stays_disabled_while_cad_worker_is_running(dialog, monkey
 def test_selected_g13_state_recovers_after_cad_worker_finishes(qapp, monkeypatch):
     """The visible selected-room status must recover after transient worker-busy state."""
     from pathlib import Path
-    from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
+    from PySide6.QtCore import QEventLoop, QThread, QTimer
     from CADViewer_Enhanced_Final.core import Room
     from integration.cadviewer_adapter import UNIT_SCALES
 
@@ -198,18 +198,13 @@ def test_selected_g13_state_recovers_after_cad_worker_finishes(qapp, monkeypatch
     dialog.adapter.viewer.refresh_rooms()
     dialog.adapter.viewer.table.selectRow(0)
 
-    class FinishingWorker(QObject):
-        finished = Signal()
-
-        def __init__(self):
-            super().__init__()
-            self.running = True
-
-        def isRunning(self):
-            return self.running
+    class FinishingWorker(QThread):
+        def run(self):
+            self.msleep(250)
 
     worker = FinishingWorker()
     monkeypatch.setattr(dialog.adapter.viewer, "_worker", worker, raising=False)
+    worker.start()
     dialog._update_selection_status()
     values = dialog._accept_conditions()
     assert values == {
@@ -234,14 +229,11 @@ def test_selected_g13_state_recovers_after_cad_worker_finishes(qapp, monkeypatch
     )
     assert not dialog.accept_button.isEnabled()
 
-    def finish_worker():
-        worker.running = False
-        worker.finished.emit()
-
-    QTimer.singleShot(75, finish_worker)
     loop = QEventLoop()
+    worker.finished.connect(loop.quit)
     QTimer.singleShot(500, loop.quit)
     loop.exec()
+    assert worker.wait(500)
     qapp.processEvents()
 
     assert dialog._accept_conditions()["worker_idle"] is True
@@ -266,6 +258,15 @@ def test_invalid_units_missing_import_and_stale_worker_stay_blocked(dialog, monk
     dialog.adapter.cad_import = None
     dialog.adapter.source_path = "/tmp/old.dxf"
     dialog.adapter.resolved_units = "m"
+    assert not dialog._update_accept_state()
+    assert not dialog.accept_button.isEnabled()
+
+    viewer.table.setRowCount(2)
+    viewer.rooms = [object()]
+    viewer.table.clearSelection()
+    viewer.table.selectRow(1)
+    assert dialog._accept_conditions()["selected_row_present"] is True
+    assert dialog._accept_conditions()["selected_room"] is False
     assert not dialog._update_accept_state()
     assert not dialog.accept_button.isEnabled()
 
