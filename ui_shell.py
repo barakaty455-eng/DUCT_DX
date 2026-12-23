@@ -1588,14 +1588,13 @@ def _build_workflow(app):
     scroll.setFrameShape(QFrame.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    scroll.setWidgetResizable(False)
+    scroll.setWidgetResizable(True)
     scroll.setFocusPolicy(Qt.NoFocus)
 
     content = QWidget()
-    h = QHBoxLayout(content)
-    h.setContentsMargins(12, 0, 12, 0)
-    h.setSpacing(3)
-    h.setSizeConstraint(QHBoxLayout.SetMinimumSize)
+    rows = QVBoxLayout(content)
+    rows.setContentsMargins(12, 3, 12, 3)
+    rows.setSpacing(2)
     app.step_btns = []
     for i, name in enumerate(PAGES):
         b = QPushButton(name)
@@ -1603,8 +1602,8 @@ def _build_workflow(app):
         b.setIconSize(QSize(18, 18))
         b.setObjectName("step")
         b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        # Reserve enough room for the complete label and icon. The workflow
-        # remains horizontally scrollable instead of compressing tab captions.
+        # Keep the full page label visible; two rows fit at a standard desktop
+        # viewport without shrinking captions or hiding later workflow pages.
         label_width = QFontMetrics(b.font()).horizontalAdvance(name)
         b.setMinimumWidth(label_width + 76)
         b.setMinimumHeight(42)
@@ -1613,17 +1612,20 @@ def _build_workflow(app):
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda _=False, i=i: go_page(app, i))
         app.step_btns.append(b)
-        h.addWidget(b)
-        if i < len(PAGES) - 1:
-            arrow = _label("›", "arrow")
-            arrow.setFixedWidth(14)
-            h.addWidget(arrow, 0, Qt.AlignCenter)
-    h.activate()
-    content.setMinimumWidth(h.sizeHint().width())
-    content.adjustSize()
+    for start, end in ((0, 5), (5, len(PAGES))):
+        row = QHBoxLayout()
+        row.setSpacing(3)
+        for index in range(start, end):
+            row.addWidget(app.step_btns[index])
+            if index < end - 1:
+                arrow = _label("›", "arrow")
+                arrow.setFixedWidth(14)
+                row.addWidget(arrow, 0, Qt.AlignCenter)
+        row.addStretch(1)
+        rows.addLayout(row)
     scroll.setWidget(content)
-    scroll.setMinimumHeight(max(44, content.sizeHint().height()))
-    scroll.setMaximumHeight(58)
+    scroll.setMinimumHeight(88)
+    scroll.setMaximumHeight(100)
     return scroll
 
 
