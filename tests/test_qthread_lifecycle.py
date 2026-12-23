@@ -1,6 +1,7 @@
 """Regression tests for the application's real QThread lifecycle contract."""
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -18,10 +19,12 @@ sys.path.insert(0, ROOT)
 class SleepWorker(QThread):
     """A real Qt worker that can be interrupted and observed end-to-end."""
 
-    def __init__(self, delay=0.04, fail=False):
+    def __init__(self, delay=0.04, fail=False, run_gate=None):
         super().__init__()
         self.delay = delay
         self.fail = fail
+        self.run_gate = run_gate
+        self.run_entered = threading.Event()
         self.completed = False
         self.error = None
 
@@ -34,6 +37,9 @@ class SleepWorker(QThread):
         # the lifecycle contract deterministic across PySide6 builds while
         # still exercising the same "worker failed, thread finished" path.
         try:
+            self.run_entered.set()
+            if self.run_gate is not None:
+                self.run_gate.wait()
             if self.fail:
                 raise RuntimeError("intentional worker failure")
             deadline = time.monotonic() + self.delay
@@ -129,10 +135,12 @@ def test_replacement_workers_and_stale_generation_are_safe(qapp):
 def test_close_during_active_worker_is_deferred_without_wait(qapp):
     window = make_app(qapp)
     window.show()
-    worker = SleepWorker(delay=0.12)
+    release_worker = threading.Event()
+    worker = SleepWorker(delay=0.12, run_gate=release_worker)
     window._track_thread(worker)
     worker.start()
-    spin_until(qapp, worker.isRunning)
+    assert worker.run_entered.wait(timeout=1.0)
+    assert worker.isRunning()
 
     started = time.monotonic()
     window.close()
@@ -141,7 +149,13 @@ def test_close_during_active_worker_is_deferred_without_wait(qapp):
     assert window._shutdown_requested
     assert not window._shutdown_accepted
     assert worker in window._active_threads
+    active_before_startup_callbacks = set(window._active_threads)
+    window._refresh_catalog_verification_status()
+    window.search()
+    assert window._active_threads == active_before_startup_callbacks
+    assert not window._background_threads
 
+    release_worker.set()
     spin_until(qapp, lambda: window._shutdown_accepted, timeout_ms=1500)
     spin_until(qapp, lambda: not window.isVisible())
 

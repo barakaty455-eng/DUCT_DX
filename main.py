@@ -1116,6 +1116,8 @@ class App(QMainWindow):
 
     def _refresh_catalog_verification_status(self):
         """Display catalog provenance after verification in a worker thread."""
+        if getattr(self, "_shutdown_requested", False):
+            return
         if not hasattr(self, "catalog_status_indicator"):
             self.catalog_status_indicator = QPushButton("Catalogs: review")
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
@@ -4516,6 +4518,8 @@ class App(QMainWindow):
         worker.start()
 
     def search(self):
+        if getattr(self, "_shutdown_requested", False):
+            return
         # ExtractorWorker emits its parsed result before QThread.run() returns.
         # Do not open a second database worker while that thread still owns the
         # extraction lifecycle; run the latest search after its real finished

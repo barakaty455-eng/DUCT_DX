@@ -3,6 +3,7 @@ from __future__ import annotations
 from hashlib import sha256
 import inspect
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -385,13 +386,38 @@ def test_legacy_cad_workspace_entrypoint_redirects_to_current_room_studio(
 
 
 def test_production_room_paths_cannot_bypass_synchronization_adapters():
+    import ast
     import main
     from integration.room_registry_dialog import RoomRegistryDialog
 
-    cad_entry = inspect.getsource(main.App.open_cad_workspace_for_current_system)
-    cad_path = inspect.getsource(main.App._synchronize_cad_workspace)
-    hap_import_path = inspect.getsource(main.App._record_hap_import)
-    hap_mapping_path = inspect.getsource(RoomRegistryDialog._confirm_hap)
+    # Read the declared production method bodies from the source AST instead
+    # of inspect.getsource on live class attributes. Other UI tests may patch
+    # these attributes during the same process, making runtime introspection
+    # report a different body even though the checked-in call path is intact.
+    main_text = Path(main.__file__).read_text(encoding="utf-8")
+    main_tree = ast.parse(main_text)
+    registry_module = inspect.getsourcefile(RoomRegistryDialog)
+    registry_text = Path(registry_module).read_text(encoding="utf-8")
+    registry_tree = ast.parse(registry_text)
+
+    def method_source(tree, source_text, class_name, method_name):
+        class_node = next(
+            item for item in tree.body
+            if isinstance(item, ast.ClassDef) and item.name == class_name
+        )
+        method_node = next(
+            item for item in class_node.body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and item.name == method_name
+        )
+        return ast.get_source_segment(source_text, method_node)
+
+    cad_entry = method_source(
+        main_tree, main_text, "App", "open_cad_workspace_for_current_system")
+    cad_path = method_source(main_tree, main_text, "App", "_synchronize_cad_workspace")
+    hap_import_path = method_source(main_tree, main_text, "App", "_record_hap_import")
+    hap_mapping_path = method_source(
+        registry_tree, registry_text, "RoomRegistryDialog", "_confirm_hap")
 
     assert "open_cad_room_studio_for_current_system" in cad_entry
     assert "_synchronize_cad_workspace" not in cad_entry
