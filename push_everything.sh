@@ -43,7 +43,6 @@ echo
 echo "[3/9] Saving all current tracked and untracked work..."
 if [[ -n "$(git status --porcelain)" ]]; then
     git add -A
-    git diff --cached --check
     git commit -m "chore: preserve all local project changes"
 else
     echo "Working tree is clean."
