@@ -1,155 +1,110 @@
 # Fitting & Dynamic Pressure Loss Engine Audit
 
-## Current implementation state
+## Current implementation
 
-The current implementation extends this original audit with explicit
-applicability, source, uncertainty, and close-coupling evidence. It remains
-coefficient-driven and still ships no fitting K database.
+The fitting engine supports typed fitting-specific local-loss calculations and
+an ASHRAE SQLite source integration. The database is opened read-only; its
+schema, version, SQLite integrity, and SHA-256 are checked. Source equations
+are evaluated through a restricted AST interpreter, while source tables are
+interpolated by the repository.
 
-`FittingCoefficient` can record a source document/page, test standard,
-coefficient definition, validity, applicability limits for airflow, velocity,
-Reynolds number, aspect ratio, fitting angle/radius, transition length,
-reference-section dimensions, turning-vane count, flow direction, restrictions,
-and standard uncertainty in K. Only bounds actually present in a record are
-evaluated. A known out-of-range value is rejected; missing inputs needed to
-check an explicit bound are `INSUFFICIENT_DATA`. A coefficient is not labelled
-`APPLICABLE` unless its verified status, source document/page, supported source
-classification, and `TOTAL_PRESSURE_LOSS` definition are present. Provisional
-and unverified coefficients can produce a nominal calculation, but their status
-and reasons are carried into the report and prevent a fully modelled fan status.
+ASHRAE-backed coefficients retain the source version and database SHA-256,
+coefficient output variable, evaluation unit system, evaluated inputs and
+outputs with units, and ordered equation IDs/text used for the evaluation.
+The typed fitting result and human-readable report preserve this evidence.
+JSON exports retain the complete result model.
 
-Main-path and branch tee records are distinct fitting types and use their
-respective straight-through or branch reference velocity. Tee flow direction is
-captured explicitly. The implementation does not supply or reproduce
-coefficient tables. The current model also rejects negative K; a signed
-junction-pressure-change model is not implemented, so negative source
-coefficients remain unsupported.
+## Source validation versus engineering applicability
 
-Close coupling is assessed only when multiple fittings in one segment have
-explicit positions and reference-section hydraulic diameters. A spacing below
-six hydraulic diameters is reported as `WARNING`; no interaction correction is
-applied. Without enough geometry, or when route-level adjacency crosses segment
-boundaries, the result is `INSUFFICIENT_DATA`. The six-D threshold is grounded
-in the 2021 ASHRAE *Duct Systems Design Guide*, printed p. 12, which notes the
-lack of fitting-interaction data below six hydraulic diameters; it is a warning
-threshold, not a universal correction factor.
+A validated source dataset and a successful numerical evaluation are separate
+from proof that a coefficient applies to a particular installed fitting.
 
-Uncertainty propagation is first-order root-sum-square for the explicit K,
-density, and reference-velocity standard uncertainties, and runs only when all
-three are provided and the caller explicitly declares them independent.
-Otherwise the result reports `UNAVAILABLE`. No generic uncertainty percentages
-are assumed. The guide's uncertainty discussion on printed p. 24 does not
-provide generic values for this application's inputs.
+The bridge identifies evaluated ASHRAE data as `VERIFIED_REFERENCE` and marks
+the source/evaluation validity `VERIFIED`. This records that the supplied
+source data are accepted as validated and that the database evaluator returned
+a finite coefficient. It does **not** automatically approve the fitting for
+construction or waive the applicability checks.
 
-Typed fitting results are included once in network path and fan-budget
-calculations. A fan result is downgraded to `PRELIMINARY` if any fitting is
-provisional, unverified, applicability-incomplete, or interaction-unresolved.
-The legacy aggregate `DuctNetworkSegment.fitting_k` input remains for
-compatibility, but it has no fitting-level source/applicability metadata; fan
-and equipment ESP verification therefore remain preliminary/unverified when a
-nonzero legacy ΣK is present.
-The result and JSON/report exports retain applicability, interaction, and
-uncertainty states. Fixed-flow balancing remains a pressure-budget requirement,
-not a computed damper setting or nonlinear airflow solution.
-
-Focused regression and arithmetic coverage is in
-`tests/test_fitting_dynamic_losses.py`,
-`tests/test_critical_path_pressure.py`,
-`tests/test_runtime_integration_workflow.py`, and
-`tests/engineering_benchmarks/test_independent_pressure_benchmarks.py`.
-
-## Scope
-
-This audit covers the fitting-loss phase implemented on
-`feature/fitting-dynamic-losses`, based on
-`feature/critical-path-pressure-analysis`. It is intentionally limited to
-coefficient-driven local-loss calculations. It does not add automatic
-balancing, airflow redistribution, fan selection, FESP, CAD extraction, or
-fitting geometry generation.
-
-## Existing implementation found
-
-The existing sizing engine accepts `DuctSegmentInput.fitting_k` as one
-aggregate, user-entered coefficient. `evaluate_rectangular_duct()` computes
-that loss from the rectangular duct dynamic pressure, and
-`DuctSizingResult.total_modeled_loss_inwg` is the sum of straight friction and
-that aggregate fitting loss. The network and critical-path engines consume
-those fields. Replacing this behavior would risk changing existing results and
-would double count losses.
-
-## Data-source decision
-
-No authoritative, licensed fitting-coefficient database is bundled with this
-repository, and no geometry-specific coefficients are claimed by this phase.
-The engine therefore has **no built-in K values** for elbows, tees, wyes,
-transitions, dampers, louvers, screens, or other fittings. A coefficient must
-be supplied by the caller with:
-
-- a non-empty coefficient ID;
-- a fitting category;
-- a non-negative finite K;
-- an explicit reference-velocity convention;
-- a source classification and source reference; and
-- a validity state that is not `UNSUPPORTED`.
-
-Tests use synthetic values and label them `USER_SUPPLIED` fixtures. They are
-not design data. The package distinguishes `USER_SUPPLIED`, `MANUFACTURER`,
-`VERIFIED_REFERENCE`, and `ESTIMATE` provenance, but does not upgrade any
-caller-supplied value to verified status.
+The applicability engine remains an independent gate. It requires the
+appropriate source classification, source document/page, the required
+coefficient definition (`TOTAL_PRESSURE_LOSS`), and any explicitly declared
+geometry/flow limits before returning `APPLICABLE`. The actual ASHRAE output
+symbol (for example `Co`) is retained and is not relabelled as
+`TOTAL_PRESSURE_LOSS`. If page-level provenance or semantic coefficient
+definition is not present in the record, the result remains `UNVERIFIED`;
+fan status therefore remains review-required. Source-data validation,
+equation evaluation, geometry matching, applicability, and engineering
+approval are distinct states.
 
 ## Calculation contract
 
-For every result, the engine records the reference velocity convention and the
-calculated velocity in FPM. The calculation is:
-
 \[
-\Delta P = K q_{ref} = K \frac{\rho V_{ref}^2}{2}
+\Delta P = K q_{ref} = K \frac{\rho V_{ref}^{2}}{2}
 \]
 
-Air density is supplied in kg/m³, internal velocity is converted to m/s, and
-pressure is returned in Pa and in.w.g. using the repository constant
-`PA_PER_IN_WG`. Airflow is CFM and rectangular/round geometry is in inches.
-The reference velocity can be derived from inlet, outlet, branch, or
-straight-through area, or supplied explicitly with `USER_DEFINED`.
+where `K` is the dimensionless loss coefficient, `rho` is project air
+density in kg/m³, and `V_ref` is the explicitly selected reference velocity.
+The engine records reference velocity in FPM and returns pressure loss in Pa
+and in.w.g. The reference-velocity basis is explicit (inlet, outlet, branch,
+straight-through, or user-defined).
 
-## Supported method versus supported data
+The network orchestrator replaces fitting airflow with the actual airflow of
+its assigned segment and includes each typed fitting loss once. Legacy
+aggregate `fitting_k` and typed fitting losses are not silently combined.
 
-The `FittingType` enum provides typed categories for common elbows, tees,
-wyes, laterals, takeoffs, transitions, expansions, contractions, entrances,
-exits, dampers, louvers, screens, flexible connections, and an `OTHER`
-category. This is a **metadata and validation capability**, not a coefficient
-database. A category is calculable only when the caller provides a matching K
-record and enough geometry for its selected reference velocity (or an explicit
-reference velocity).
+## Automatic resolution coverage
 
-Missing K, missing geometry, invalid dimensions, invalid airflow, invalid
-metadata, unsupported coefficient status, and non-finite calculations raise a
-traceable `FittingCalculationError`; they never fall back to zero or an
-arbitrary default.
+Automatic resolution is fail-closed. A reviewed mapping exists for the
+documented rectangular 90-degree elbow case (ASHRAE key `CR3-1`). Unsupported
+families remain `UNMAPPED`; incomplete geometry, missing airflow, source
+version/hash mismatch, and ambiguous junction reference paths remain
+unresolved. These are mapping or project-evidence limitations, not evidence
+that the source dataset is incorrect.
 
-## Integration and double counting
+Where available, calculated pressure loss is compared with the ASHRAE
+`Po` output normalized to project air density. A mismatch is rejected.
 
-`calculate_fitting_losses()` calculates and deterministically orders multiple
-fittings while rejecting duplicate fitting IDs. `integrate_fitting_losses()`
-aggregates fittings for one segment. If an existing segment fitting-loss value
-is supplied, the adapter requires it to match the new aggregate and marks the
-loss as already included. It does not add a second loss to
-`DuctSizingResult.total_modeled_loss_inwg`. A mismatch is rejected rather than
-silently combined.
+## Fitting interaction
 
-The existing sizing, network, and critical-path APIs remain unchanged. This
-phase exposes a separate opt-in fitting API so callers can migrate from the
-aggregate `fitting_k` field only when they have traceable fitting data.
+Close coupling is assessed only when multiple fittings in one segment have
+explicit positions and reference-section hydraulic diameters. Spacing below
+six hydraulic diameters is reported as a warning. No interaction correction
+factor is applied because the available evidence does not establish a
+defensible correction model. Missing geometry or route adjacency across
+segments is reported as insufficient data. Six-D is a warning threshold, not
+a universal correction factor.
 
-## Numerical example (synthetic coefficient only)
+## Reporting and audit trail
 
-For a user-supplied `K = 0.50`, air density `1.20 kg/m³`, and explicit
-reference velocity `1,000 FPM`:
+Typed fitting rows in human-readable reports include fitting/segment identity,
+coefficient ID and K, reference-velocity basis and calculated velocity,
+dynamic pressure and fitting pressure loss, applicability/interaction/
+uncertainty statuses and reasons, source document/page when recorded, source
+database version and SHA-256, evaluation unit system, evaluated inputs and
+outputs with units, and ordered equation IDs/text.
 
-- `V_ref = 1,000 × 0.00508 = 5.08 m/s`;
-- `q_ref = 0.5 × 1.20 × 5.08² = 15.48384 Pa`;
-- `ΔP = 0.50 × 15.48384 = 7.74192 Pa`;
-- `ΔP = 7.74192 / 249.08891 = 0.03108 in.w.g.` approximately.
+Typed fitting rows are traceability-only. Their losses are already included in
+the corresponding duct-segment totals and must not be summed again. Reports
+copy the authoritative result; they do not recalculate.
 
-The K value in this example is a test fixture, not a recommended engineering
-coefficient.
+## Explicit limitations
+
+- Automatic mapping coverage is partial; no unreviewed fitting rules are
+  generated from fitting names alone.
+- Tee main-path and branch-path losses require separate, defensible flow-path
+  elements.
+- Equation rows are retained, but individual table-block/interpolation
+  coordinates are not yet persisted as a per-result trace.
+- No fitting-interaction correction is calculated.
+- Legacy aggregate `DuctNetworkSegment.fitting_k` has no fitting-level
+  source/applicability evidence.
+- Reports do not certify SMACNA compliance, construction readiness, duct
+  gauge, reinforcement, leakage class, supports, insulation, acoustics, or a
+  complete fan ESP budget.
+
+## Scope
+
+This audit describes current repository behavior. It does not claim every
+ASHRAE fitting family has an automatic geometry mapping, alter source
+coefficients, invent manufacturer data, or upgrade unmapped configurations
+to approved design status.

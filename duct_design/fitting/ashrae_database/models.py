@@ -64,6 +64,7 @@ class AshraeEvaluation:
     input_units: Mapping[str, str | None] | None = None
     unit_system: str = "IP"
     source_sha256: str | None = None
+    equation_trace: tuple[tuple[int, str], ...] = ()
 
 
 def default_database_path() -> Path | None:

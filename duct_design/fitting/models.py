@@ -152,6 +152,7 @@ class FittingCoefficient:
     evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
     evaluation_outputs: tuple[tuple[str, float], ...] = ()
     evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
+    evaluation_equations: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -227,6 +228,15 @@ class FittingLossResult:
     uncertainty_reasons: tuple[str, ...] = ()
     close_coupling_status: FittingInteractionStatus = FittingInteractionStatus.NOT_EVALUATED
     close_coupling_reasons: tuple[str, ...] = ()
+    source_version: str | None = None
+    source_database_sha256: str | None = None
+    coefficient_definition: str | None = None
+    evaluation_unit_system: str | None = None
+    evaluation_inputs: tuple[tuple[str, float], ...] = ()
+    evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
+    evaluation_outputs: tuple[tuple[str, float], ...] = ()
+    evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
+    evaluation_equations: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)
