@@ -6934,6 +6934,11 @@ class App(QMainWindow):
         in the Diffusers page. Blocks every input widget while the
         values are being populated so the per-widget ``valueChanged``
         slots do not trigger eight back-to-back recalculations."""
+        if getattr(self, "_diffuser_auto_active", False):
+            active_token = getattr(self, "_diffuser_auto_current_token", None)
+            if active_token and self.diff_sys_combo.currentText() != active_token[1]:
+                self._cancel_diffuser_auto_selection()
+                return
         self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
         previous_system = getattr(self, "_diffuser_active_system_key", None)
@@ -7266,6 +7271,7 @@ class App(QMainWindow):
     def _start_diffuser_worker(self, snapshot, sys_name, replace):
         """Start the single allowed diffuser worker for a prepared snapshot."""
         generation = self._diffuser_generation
+        auto_token = self._diffuser_auto_token_for(sys_name)
         self._diffuser_request_signature = snapshot["input_signature"]
         self._diffuser_calculation_pending = True
         worker = DiffuserLayoutWorker(snapshot)
@@ -7279,11 +7285,14 @@ class App(QMainWindow):
                 and self.diff_sys_combo.currentText() == name
                 and not self._shutdown_requested) else None)
         worker.result_ready.connect(
-            lambda result, token=generation, name=sys_name, replace=replace:
-            self._on_diffuser_worker_done(token, name, result, replace))
+            lambda result, token=generation, name=sys_name, replace=replace,
+            auto_token=auto_token:
+            self._on_diffuser_worker_done(
+                token, name, result, replace, auto_token=auto_token))
         worker.error.connect(
-            lambda message, token=generation, name=sys_name:
-            self._on_diffuser_worker_error(token, name, message))
+            lambda message, token=generation, name=sys_name, auto_token=auto_token:
+            self._on_diffuser_worker_error(
+                token, name, message, auto_token=auto_token))
         worker.start()
 
     def _invalidate_diffuser_fallback(self):
@@ -7574,6 +7583,8 @@ class App(QMainWindow):
     def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
                                     _from_worker=False):
         """Schedule expensive diffuser work, then apply results on the GUI thread."""
+        sys_name = self.diff_sys_combo.currentText()
+        auto_token = self._diffuser_auto_token_for(sys_name)
         if _from_worker:
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
@@ -7591,12 +7602,20 @@ class App(QMainWindow):
             button = getattr(self, name, None)
             if button is not None:
                 button.setEnabled(False)
-        sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             self._diffuser_calculation_pending = False
+            self._complete_diffuser_auto_system(
+                auto_token, "rejected", "No valid active system is available.")
             return
         p4_handled, p4_result = self._calculate_p4_diffuser_for_system(sys_name)
         if p4_handled:
+            selection = self.cart.get(sys_name, {}).get("diffuser_selection", {})
+            self._complete_diffuser_auto_system(
+                auto_token,
+                "success" if selection.get("success", False) else "p4_rejection",
+                "; ".join(selection.get("errors", []))
+                or selection.get("status", "P4 selection rejected"),
+            )
             return p4_result
         item = self.cart[sys_name]
         try:
@@ -7607,6 +7626,8 @@ class App(QMainWindow):
                 "errors": [str(exc)]}
             self.status.setText(f"Diffuser calculation blocked: {exc}")
             self._render_diffusers_summary_table()
+            self._complete_diffuser_auto_system(
+                auto_token, "approval_rejection", str(exc))
             return
         from airflow_utils import design_airflow_cfm
         from diffuser_calculator import ft_to_m
@@ -7636,13 +7657,13 @@ class App(QMainWindow):
         if (geometry is None or not geometry.is_valid or cfm <= 0):
             result = self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
-            if getattr(self, "_diffuser_auto_active", False):
-                selection = self.cart[sys_name].get("diffuser_selection", {})
-                if not selection.get("success", False):
-                    detail = "; ".join(selection.get("errors", []))
-                    self._diffuser_auto_failures.append(
-                        f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
-                self._auto_select_next_diffuser()
+            selection = self.cart[sys_name].get("diffuser_selection", {})
+            self._complete_diffuser_auto_system(
+                auto_token,
+                "success" if selection.get("success", False) else "invalid_geometry",
+                "; ".join(selection.get("errors", []))
+                or selection.get("status", "Geometry is invalid"),
+            )
             return result
 
         previous = item.get("diffuser_selection") or {}
@@ -7682,41 +7703,71 @@ class App(QMainWindow):
         self._start_diffuser_worker(
             snapshot, sys_name, replace_invalid_saved_layout)
 
-    def _on_diffuser_worker_done(self, generation, sys_name, result, replace):
+    def _on_diffuser_worker_done(
+            self, generation, sys_name, result, replace, *, auto_token=None):
         if self._shutdown_requested:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Application shutdown cancelled the calculation.")
             return
         if generation != getattr(self, "_diffuser_generation", 0):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Calculation result became stale before completion.")
             return
         if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "System changed before the calculation completed.")
             return
         if not isinstance(result, dict) or result.get("input_signature") is None:
+            self._complete_diffuser_auto_system(
+                auto_token, "calculation_error", "Worker returned no valid calculation result.")
             return
         from diffuser_calculator import selection_signatures_match
         if not selection_signatures_match(
                 result.get("input_signature"),
                 getattr(self, "_diffuser_request_signature", None)):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Calculation inputs changed before completion.")
             return
         self._pending_diffuser_result = result
         self._diffuser_calculation_pending = False
-        self._calculate_current_diffuser_sync(
-            replace_invalid_saved_layout=replace, precomputed=result)
-        if getattr(self, "_diffuser_auto_active", False):
-            selection = self.cart[sys_name].get("diffuser_selection", {})
-            if not selection.get("success", False):
-                detail = "; ".join(selection.get("errors", []))
-                self._diffuser_auto_failures.append(
-                    f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
-            self._auto_select_next_diffuser()
+        try:
+            self._calculate_current_diffuser_sync(
+                replace_invalid_saved_layout=replace, precomputed=result)
+        except Exception as exc:
+            self.cart[sys_name]["diffuser_selection"] = {
+                "success": False, "status": "calculation_exception",
+                "errors": [str(exc)],
+            }
+            self.status.setText(
+                f"Diffuser calculation failed for {sys_name}: {exc}")
+            self._complete_diffuser_auto_system(
+                auto_token, "calculation_exception", str(exc))
+            return
+        selection = self.cart[sys_name].get("diffuser_selection", {})
+        self._complete_diffuser_auto_system(
+            auto_token,
+            "success" if selection.get("success", False) else "rejected",
+            "; ".join(selection.get("errors", []))
+            or selection.get("status", "selection failed"),
+        )
 
-    def _on_diffuser_worker_error(self, generation, sys_name, message):
+    def _on_diffuser_worker_error(
+            self, generation, sys_name, message, *, auto_token=None):
         if self._shutdown_requested:
+            self._complete_diffuser_auto_system(auto_token, "cancelled", message)
             return
         if generation != getattr(self, "_diffuser_generation", 0):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Worker error belongs to a stale calculation.")
             return
         if sys_name not in self.cart:
+            self._complete_diffuser_auto_system(
+                auto_token, "rejected", "System was removed before calculation completed.")
             return
         system_combo = getattr(self, "diff_sys_combo", None)
         if system_combo is not None and system_combo.currentText() != sys_name:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "System changed before the calculation completed.")
             return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
@@ -7731,9 +7782,7 @@ class App(QMainWindow):
             self.cart[sys_name]["diffuser_selection"] = {
                 "success": False, "status": "calculation_error", "errors": [message]}
         self.status.setText(f"Diffuser calculation failed for {sys_name}: {message}")
-        if getattr(self, "_diffuser_auto_active", False):
-            self._diffuser_auto_failures.append(f"{sys_name}: {message}")
-            self._auto_select_next_diffuser()
+        self._complete_diffuser_auto_system(auto_token, "worker_error", message)
 
     def _calculate_current_diffuser_sync(self, *, replace_invalid_saved_layout=False,
                                          precomputed=None):
@@ -8667,6 +8716,9 @@ class App(QMainWindow):
 
     def _auto_select_all_diffusers(self):
         """Queue all cart systems and solve them sequentially off the GUI thread."""
+        if getattr(self, "_diffuser_auto_active", False):
+            self._cancel_diffuser_auto_selection()
+            return
         if not self.cart:
             QMessageBox.information(
                 self, "Empty Cart", "No systems in the cart to process."
@@ -8675,15 +8727,61 @@ class App(QMainWindow):
 
         self._diffuser_auto_queue = list(self.cart.keys())
         self._diffuser_auto_failures = []
+        self._diffuser_auto_generation = (
+            getattr(self, "_diffuser_auto_generation", 0) + 1)
+        self._diffuser_auto_sequence = 0
+        self._diffuser_auto_current_token = None
+        self._diffuser_auto_completed_tokens = set()
         self._diffuser_auto_active = True
-        self.diff_auto_btn.setEnabled(False)
+        self.diff_auto_btn.setText("Cancel Auto-Select")
         self._auto_select_next_diffuser()
+
+    def _diffuser_auto_token_for(self, sys_name):
+        token = getattr(self, "_diffuser_auto_current_token", None)
+        return token if (getattr(self, "_diffuser_auto_active", False)
+                         and token is not None and token[1] == sys_name) else None
+
+    def _complete_diffuser_auto_system(self, token, outcome, detail=""):
+        """Record one terminal outcome and advance exactly once for this queue item."""
+        if (token is None or not getattr(self, "_diffuser_auto_active", False)
+                or token != getattr(self, "_diffuser_auto_current_token", None)):
+            return False
+        completed = getattr(self, "_diffuser_auto_completed_tokens", set())
+        if token in completed:
+            return False
+        completed.add(token)
+        self._diffuser_auto_completed_tokens = completed
+        sys_name = token[1]
+        if outcome != "success":
+            self._diffuser_auto_failures.append(
+                f"{sys_name} [{outcome}]: {detail or outcome}")
+        self._diffuser_auto_current_token = None
+        QTimer.singleShot(0, self._auto_select_next_diffuser)
+        return True
+
+    def _cancel_diffuser_auto_selection(self):
+        if not getattr(self, "_diffuser_auto_active", False):
+            return
+        self._diffuser_auto_active = False
+        self._diffuser_auto_generation = (
+            getattr(self, "_diffuser_auto_generation", 0) + 1)
+        self._diffuser_auto_queue = []
+        self._diffuser_auto_current_token = None
+        self._cancel_diffuser_worker()
+        self.diff_auto_btn.setText("⚙️  Auto-Select All Systems")
+        self.diff_auto_btn.setEnabled(True)
+        self.status.setText("Automatic diffuser selection cancelled.")
+        self._on_diffuser_sys_changed(recalculate=False)
 
     def _auto_select_next_diffuser(self):
         if not getattr(self, "_diffuser_auto_active", False):
             return
+        if getattr(self, "_diffuser_auto_current_token", None) is not None:
+            return
         if not self._diffuser_auto_queue:
             self._diffuser_auto_active = False
+            self._diffuser_auto_current_token = None
+            self.diff_auto_btn.setText("⚙️  Auto-Select All Systems")
             self.diff_auto_btn.setEnabled(True)
             self._on_diffuser_sys_changed(recalculate=False)
             failures = self._diffuser_auto_failures
@@ -8696,12 +8794,20 @@ class App(QMainWindow):
                     self, "Completed", "Optimized diffuser selection completed for all systems.")
             return
         sys_name = self._diffuser_auto_queue.pop(0)
+        self._diffuser_auto_sequence += 1
+        token = (self._diffuser_auto_generation, sys_name,
+                 self._diffuser_auto_sequence)
+        self._diffuser_auto_current_token = token
         self.diff_sys_combo.blockSignals(True)
         self.diff_sys_combo.setCurrentText(sys_name)
         self.diff_sys_combo.blockSignals(False)
         self.diff_progress.setText(
             f"{len(self.cart) - len(self._diffuser_auto_queue)}/{len(self.cart)} calculating")
-        self._calculate_current_diffuser()
+        try:
+            self._calculate_current_diffuser()
+        except Exception as exc:
+            self._complete_diffuser_auto_system(
+                token, "calculation_exception", str(exc))
 
     def open_room_registry(self):
         """Review canonical room records and explicit HAP source mappings."""

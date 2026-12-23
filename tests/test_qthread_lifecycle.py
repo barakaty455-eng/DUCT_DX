@@ -174,3 +174,56 @@ def test_stale_result_is_rejected_during_shutdown(qapp):
     assert called == []
     window._shutdown_accepted = True
     window.close()
+
+
+def test_auto_select_queue_records_one_outcome_and_always_advances(qapp, monkeypatch):
+    window = make_app(qapp)
+    window.cart = {"System 1": {}, "System 2": {}}
+    window.diff_sys_combo.addItems(["System 1", "System 2"])
+    window._calculate_current_diffuser = lambda: None
+    window._on_diffuser_sys_changed = lambda **kwargs: None
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: QMessageBox.Ok))
+
+    window._auto_select_all_diffusers()
+    first = window._diffuser_auto_current_token
+    assert first[1] == "System 1"
+    assert window._complete_diffuser_auto_system(first, "no_candidate", "No matching product")
+    assert not window._complete_diffuser_auto_system(first, "success")
+    spin_until(qapp, lambda: window._diffuser_auto_current_token is not None)
+
+    second = window._diffuser_auto_current_token
+    assert second[1] == "System 2"
+    window._on_diffuser_worker_error(
+        getattr(window, "_diffuser_generation", 0), "System 2", "Worker failed",
+        auto_token=second)
+    spin_until(qapp, lambda: not window._diffuser_auto_active)
+
+    assert window._diffuser_auto_failures == [
+        "System 1 [no_candidate]: No matching product",
+        "System 2 [worker_error]: Worker failed",
+    ]
+    assert window.diff_auto_btn.isEnabled()
+    assert window.diff_auto_btn.text() == "⚙️  Auto-Select All Systems"
+    window._shutdown_accepted = True
+    window.close()
+
+
+def test_auto_select_can_be_cancelled_and_restores_button(qapp):
+    window = make_app(qapp)
+    window.cart = {"System 1": {}, "System 2": {}}
+    window._calculate_current_diffuser = lambda: None
+    window._on_diffuser_sys_changed = lambda **kwargs: None
+
+    window._auto_select_all_diffusers()
+    assert window._diffuser_auto_active
+    assert window.diff_auto_btn.isEnabled()
+    assert window.diff_auto_btn.text() == "Cancel Auto-Select"
+
+    window._auto_select_all_diffusers()
+
+    assert not window._diffuser_auto_active
+    assert window._diffuser_auto_queue == []
+    assert window.diff_auto_btn.isEnabled()
+    assert window.diff_auto_btn.text() == "⚙️  Auto-Select All Systems"
+    window._shutdown_accepted = True
+    window.close()
