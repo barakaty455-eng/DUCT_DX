@@ -1080,6 +1080,9 @@ class App(QMainWindow):
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
+        self.duct_design_page.diffuser_mapping_requested.connect(
+            self._on_p4_diffuser_mapping_requested
+        )
         self.duct_design_page.fitting_inputs_edit_requested.connect(
             self._on_p4_fitting_inputs_edit_requested
         )
@@ -2745,6 +2748,137 @@ class App(QMainWindow):
         )
         return True
 
+
+    def _on_p4_diffuser_mapping_requested(
+        self,
+        system_id: str,
+        project_room_id: str,
+        placement_id: str,
+        network_id: str,
+        terminal_id: str,
+    ) -> bool:
+        """Explicitly map a canonical Room Designer supply diffuser placement to a SUPPLY terminal."""
+        from copy import deepcopy
+        from duct_design.network import NetworkType
+        from duct_design.orchestrator import network_from_mapping
+        from integration.diffuser_terminal_mapping import (
+            DiffuserTerminalMappingError,
+            map_supply_placement_to_terminal,
+        )
+        from integration.duct_network_integration import DuctNetworkIntegrationError
+        from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+        from integration.project_relationships import RelationshipType
+        from integration.referential_integrity import validate_project_relationships
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            system = str(system_id or "").strip()
+            room = str(project_room_id or "").strip()
+            pid = str(placement_id or "").strip()
+            if not system or not room or not pid:
+                raise ValueError("The supply diffuser mapping request is incomplete.")
+            diffuser_results = next_state.get("diffuser_results")
+            record = diffuser_results.get(room) if isinstance(diffuser_results, dict) else None
+            if not isinstance(record, dict):
+                raise ValueError(
+                    f"No P4 diffuser result is recorded for canonical room {room!r}."
+                )
+            if str(record.get("system_id") or "") != system:
+                raise ValueError("The product diffuser result belongs to a different HVAC system.")
+            if pid not in {str(item) for item in (record.get("placement_ids") or ())}:
+                raise ValueError(
+                    f"Supply placement {pid!r} is not a recorded diffuser placement for "
+                    f"room {room!r}."
+                )
+            for rel in ctx.project_relationships.relationships:
+                if (
+                    rel.relationship_type is RelationshipType.ROOM_TERMINAL
+                    and str(rel.air_terminal_id or "") == pid
+                    and str(getattr(rel.air_terminal_kind, "value", rel.air_terminal_kind) or "")
+                    == "DIFFUSER"
+                ):
+                    raise ValueError(
+                        "This supply diffuser placement is already mapped to a canonical "
+                        "terminal. Remove the existing mapping before reassigning it."
+                    )
+
+            networks = next_state.get("networks")
+            entry = networks.get(str(network_id)) if isinstance(networks, dict) else None
+            if not isinstance(entry, dict) or not isinstance(entry.get("network"), dict):
+                raise ValueError(f"Canonical network {network_id!r} is unavailable.")
+            if str(entry.get("system_id") or "") != system:
+                raise ValueError("The selected SUPPLY network belongs to a different system.")
+            network = network_from_mapping(entry["network"])
+            if network.network_type is not NetworkType.SUPPLY:
+                raise ValueError("Supply diffusers can only be mapped to a SUPPLY network.")
+
+            map_supply_placement_to_terminal(
+                ctx,
+                system_id=system,
+                project_room_id=room,
+                placement_id=pid,
+                network=network,
+                terminal_id=str(terminal_id),
+            )
+            reason = (
+                f"Supply diffuser {pid!r} was explicitly mapped to {network_id}/{terminal_id}; "
+                "recalculate the SUPPLY network."
+            )
+            invalidate_for_diffuser_change(
+                ctx,
+                next_state,
+                room_id=room,
+                reason=reason,
+                source_value={
+                    "system_id": system,
+                    "placement_id": pid,
+                    "network_id": str(network_id),
+                    "terminal_id": str(terminal_id),
+                },
+            )
+            validation_context = self._relationship_validation_context()
+            validation_context["relationships"] = ctx.project_relationships
+            new_ids = tuple(
+                rel.relationship_id
+                for rel in ctx.project_relationships.relationships
+                if previous_relationships.get(rel.relationship_id) is None
+            )
+            validation_context["relationship_ids"] = new_ids
+            report = validate_project_relationships(**validation_context)
+            if not report.is_valid:
+                raise DuctNetworkIntegrationError(
+                    "Supply diffuser mapping failed project relationship validation: "
+                    + "; ".join(item.message for item in report.errors)
+                )
+        except (
+            DuctNetworkIntegrationError, DiffuserTerminalMappingError, StopIteration,
+            KeyError, TypeError, ValueError, RuntimeError,
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Supply diffuser mapping blocked: {exc}")
+            QMessageBox.warning(self, "Supply Diffuser Mapping Blocked", str(exc))
+            return False
+
+        self.project_relationships = ctx.project_relationships
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Supply diffuser {placement_id} mapped to {network_id}/{terminal_id}. "
+            "The SUPPLY network is STALE and must be recalculated."
+        )
+        return True
 
     def _on_p4_relationship_removal_requested(self, relationship_id: str) -> bool:
         """Remove only a stale CAD ROOM_TERMINAL link whose source entity is gone."""
@@ -7448,6 +7582,28 @@ class App(QMainWindow):
 
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
+
+        # Reconcile explicit supply mappings against the recalculated placement set so a
+        # moved or deleted diffuser cannot leave a stale ROOM_TERMINAL mapping behind.
+        from integration.diffuser_terminal_mapping import reconcile_placement_mappings
+
+        reconcile_ctx = self._equipment_context()
+        current_placements = {
+            str(room_id): {str(pid) for pid in (rec.get("placement_ids") or ())}
+            for room_id, rec in (self._p4_state.get("diffuser_results") or {}).items()
+            if isinstance(rec, dict)
+        }
+        reconcile_summary = reconcile_placement_mappings(
+            reconcile_ctx,
+            self._p4_state,
+            current_placements_by_room=current_placements,
+        )
+        if reconcile_summary["removed_relationship_ids"]:
+            self.project_relationships = reconcile_ctx.project_relationships
+            self.status.setText(
+                "Stale supply diffuser mappings removed after recalculation: "
+                + ", ".join(reconcile_summary["removed_relationship_ids"])
+            )
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)

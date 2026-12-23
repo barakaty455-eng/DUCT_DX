@@ -68,6 +68,7 @@ class DuctDesignTab(QWidget):
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
+    diffuser_mapping_requested = Signal(str, str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
     catalog_fitting_edit_requested = Signal(str, str, object)
     airflow_allocation_edit_requested = Signal()
@@ -110,6 +111,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.return_mapping_requested.connect(
             self.return_mapping_requested
+        )
+        self.project_network_workspace.diffuser_mapping_requested.connect(
+            self.diffuser_mapping_requested
         )
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested

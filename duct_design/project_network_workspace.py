@@ -42,6 +42,7 @@ class ProjectNetworkWorkspace(QWidget):
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
+    diffuser_mapping_requested = Signal(str, str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
     catalog_fitting_edit_requested = Signal(str, str, object)
     airflow_allocation_edit_requested = Signal()
@@ -78,6 +79,14 @@ class ProjectNetworkWorkspace(QWidget):
         self.map_return_button.setEnabled(False)
         self.map_return_button.clicked.connect(self._map_selected_return_grille)
         actions.addWidget(self.map_return_button)
+        self.map_diffuser_button = QPushButton("Map Selected Room Diffuser")
+        self.map_diffuser_button.setObjectName("mapSupplyDiffuserButton")
+        self.map_diffuser_button.setEnabled(False)
+        self.map_diffuser_button.setToolTip(
+            "Bind a canonical Room Designer supply diffuser placement to a canonical "
+            "SUPPLY duct terminal in the same room.")
+        self.map_diffuser_button.clicked.connect(self._map_selected_diffuser)
+        actions.addWidget(self.map_diffuser_button)
         self.recalculate_network_button = QPushButton("Recalculate Selected Network")
         self.recalculate_network_button.setObjectName("recalculateProjectNetworkButton")
         self.recalculate_network_button.setEnabled(False)
@@ -158,6 +167,7 @@ class ProjectNetworkWorkspace(QWidget):
         self._item_details: dict[int, str] = {}
         self._network_state: dict[str, Any] = {}
         self._relationships: tuple[Mapping[str, Any], ...] = ()
+        self._supply_placements: tuple[Mapping[str, Any], ...] = ()
         self._fitting_catalog = {
             str(record.get("fitting_id")): record
             for record in DuctCatalogRepository().list_fitting_coefficients()
@@ -268,6 +278,14 @@ class ProjectNetworkWorkspace(QWidget):
         self._item_details.clear()
         self.edit_fittings_button.setEnabled(False)
 
+        from integration.diffuser_terminal_mapping import (
+            placement_mapping_states,
+            placements_from_p4_state,
+        )
+
+        supply_records = placements_from_p4_state(state, system_id="")
+        supply_states = placement_mapping_states(self._relationships, supply_records)
+
         all_return_records = state.get("return_terminals", [])
         if not isinstance(all_return_records, list):
             all_return_records = []
@@ -286,7 +304,7 @@ class ProjectNetworkWorkspace(QWidget):
                 "STALE", "UNRESOLVED", "AMBIGUOUS", "INVALID", "BLOCKED"
             }
         ]
-        if not networks and not unmapped_return_records and not review_records:
+        if not networks and not unmapped_return_records and not review_records and not supply_states:
             self.summary_label.setText(
                 "No canonical P4 networks are saved. Import/accept a CAD network "
                 "and complete its validated P4 integration before duct results can appear here."
@@ -668,10 +686,58 @@ class ProjectNetworkWorkspace(QWidget):
                 item.setData(0, Qt.UserRole + 3, can_resolve)
             review_group.setExpanded(True)
 
+        if supply_states:
+            mapped_supply = sum(1 for item in supply_states if item.status == "MAPPED")
+            supply_group = QTreeWidgetItem(
+                self.network_tree,
+                [
+                    f"Supply diffuser mappings ({mapped_supply}/{len(supply_states)})",
+                    "MAPPING",
+                ],
+            )
+            supply_group.setData(
+                0,
+                Qt.UserRole,
+                "Canonical supply diffuser placements from the Room Designer / CAD Room Studio. "
+                "Each placement must be explicitly mapped to a canonical SUPPLY terminal before it "
+                "can participate in a verified supply pressure calculation. Proximity is never "
+                "inferred.",
+            )
+            for supply_state in supply_states:
+                placement = supply_state.placement
+                detail = (
+                    f"Supply diffuser: {placement.placement_id}\n"
+                    f"Tag: {placement.tag or 'Not specified'}\n"
+                    f"Canonical room: {placement.project_room_id or 'Not assigned'}\n"
+                    f"System: {placement.system_id or 'Not assigned'}\n"
+                    f"Geometry revision: {placement.geometry_revision}\n"
+                    f"Mapping status: {supply_state.status}\n"
+                    f"Network: {supply_state.network_id or 'Not mapped'}\n"
+                    f"Terminal: {supply_state.terminal_id or 'Not mapped'}\n"
+                    f"Reason: {supply_state.reason or 'None'}"
+                )
+                self._item(
+                    supply_group,
+                    placement.label,
+                    supply_state.status,
+                    detail,
+                    payload={
+                        "placement_id": placement.placement_id,
+                        "project_room_id": placement.project_room_id,
+                        "system_id": placement.system_id,
+                        "terminal_id": supply_state.terminal_id,
+                        "network_id": supply_state.network_id,
+                        "status": supply_state.status,
+                    },
+                )
+            supply_group.setExpanded(True)
+
         self.summary_label.setText(
             f"Canonical networks: {len(networks)} · CURRENT: {current} · "
             f"STALE: {stale} · BLOCKED: {blocked} · "
             f"Unmapped return records: {len(unmapped_return_records)} · "
+            f"Supply diffuser mappings: "
+            f"{sum(1 for item in supply_states if item.status == 'MAPPED')}/{len(supply_states)} · "
             f"Relationships requiring review: {len(review_records)}. "
             "A CURRENT dependency snapshot does not by itself mean total network pressure is calculated."
         )
@@ -768,13 +834,16 @@ class ProjectNetworkWorkspace(QWidget):
             self.confirm_mapping_button.setEnabled(False)
             self.remove_mapping_button.setEnabled(False)
             self.map_return_button.setEnabled(False)
+            self.map_diffuser_button.setEnabled(False)
             self.edit_fittings_button.setEnabled(False)
             self.catalog_fitting_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
         self.edit_return_button.setEnabled(
-            isinstance(payload, Mapping) and current.text(1) == "MAPPED"
+            isinstance(payload, Mapping)
+            and bool(payload.get("return_grille_id"))
+            and current.text(1) == "MAPPED"
         )
         network_id = current.data(0, Qt.UserRole + 2)
         self.recalculate_network_button.setEnabled(
@@ -795,6 +864,11 @@ class ProjectNetworkWorkspace(QWidget):
             isinstance(payload, Mapping)
             and bool(payload.get("return_grille_id"))
             and bool(self._available_return_mapping_choices(payload))
+        )
+        self.map_diffuser_button.setEnabled(
+            isinstance(payload, Mapping)
+            and bool(payload.get("placement_id"))
+            and bool(self._available_supply_mapping_choices(payload))
         )
 
     def _selected_network_entry(self, item=None):
@@ -1026,6 +1100,82 @@ class ProjectNetworkWorkspace(QWidget):
         self.return_mapping_requested.emit(
             str(record.get("system_id") or ""),
             str(record.get("return_grille_id") or ""),
+            str(network_id),
+            str(terminal_id),
+        )
+
+    def _available_supply_mapping_choices(
+        self, placement: Mapping[str, Any]
+    ) -> dict[str, tuple[str, ...]]:
+        """List only SUPPLY networks/terminals explicitly compatible with this placement."""
+        networks = self._mapping(self._network_state.get("networks"))
+        system_id = str(placement.get("system_id") or "")
+        room_id = str(placement.get("project_room_id") or "")
+        used: set[tuple[str, str]] = set()
+        for row in self._relationships:
+            if str(row.get("relationship_type") or "").upper() != "ROOM_TERMINAL":
+                continue
+            if str(row.get("air_terminal_kind") or "").upper() != "DIFFUSER":
+                continue
+            network_id = str(row.get("network_id") or "")
+            terminal_id = str(row.get("terminal_id") or "")
+            if network_id and terminal_id:
+                used.add((network_id, terminal_id))
+        choices: dict[str, tuple[str, ...]] = {}
+        for network_id, entry in networks.items():
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("system_id") or "") != system_id:
+                continue
+            network = self._mapping(entry.get("network"))
+            if str(network.get("network_type") or "").upper() != "SUPPLY":
+                continue
+            terminals = self._mapping_by_id(network.get("terminals"), "terminal_id")
+            available = tuple(sorted(
+                terminal_id
+                for terminal_id, terminal in terminals.items()
+                if str(terminal.get("room_id") or "") == room_id
+                and (str(network_id), terminal_id) not in used
+            ))
+            if available:
+                choices[str(network_id)] = available
+        return choices
+
+    def _map_selected_diffuser(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        placement = item.data(0, Qt.UserRole + 1)
+        if not isinstance(placement, Mapping) or not placement.get("placement_id"):
+            return
+        choices = self._available_supply_mapping_choices(placement)
+        if not choices:
+            self.details.setPlainText(
+                str(item.data(0, Qt.UserRole) or item.text(0))
+                + "\nNo SUPPLY network terminal is available for this system and canonical room."
+            )
+            return
+        network_ids = sorted(choices)
+        network_id, accepted = QInputDialog.getItem(
+            self, "Map Supply Diffuser", "SUPPLY network:", network_ids, 0, False
+        )
+        if not accepted or not network_id:
+            return
+        terminal_ids = choices.get(network_id, ())
+        terminal_id, accepted = QInputDialog.getItem(
+            self,
+            "Map Supply Diffuser",
+            "Canonical supply terminal:",
+            list(terminal_ids),
+            0,
+            False,
+        )
+        if not accepted or not terminal_id:
+            return
+        self.diffuser_mapping_requested.emit(
+            str(placement.get("system_id") or ""),
+            str(placement.get("project_room_id") or ""),
+            str(placement.get("placement_id") or ""),
             str(network_id),
             str(terminal_id),
         )

@@ -561,3 +561,86 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
         assert "ASHRAE Duct Fitting Database" in details
     finally:
         widget.close()
+
+
+def test_supply_diffuser_placement_mapping_workflow(monkeypatch, qapp):
+    from PySide6.QtWidgets import QInputDialog
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    responses = iter([("SUP-1", True), ("T1", True)])
+    monkeypatch.setattr(
+        QInputDialog, "getItem", staticmethod(lambda *_a, **_k: next(responses))
+    )
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.diffuser_mapping_requested.connect(
+        lambda system_id, room_id, placement_id, network_id, terminal_id: requests.append(
+            (system_id, room_id, placement_id, network_id, terminal_id)
+        )
+    )
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "SUP-1",
+                        "network_type": "SUPPLY",
+                        "source_node_id": "N0",
+                        "nodes": [
+                            {"node_id": "N0", "node_type": "SOURCE"},
+                            {"node_id": "N1", "node_type": "TERMINAL"},
+                        ],
+                        "segments": [{
+                            "segment_id": "S1",
+                            "start_node_id": "N0",
+                            "end_node_id": "N1",
+                            "length_ft": 10.0,
+                            "fitting_k": 0.0,
+                        }],
+                        "terminals": [{
+                            "terminal_id": "T1",
+                            "node_id": "N1",
+                            "room_id": "ROOM-1",
+                            "required_airflow_cfm": 400.0,
+                        }],
+                    },
+                    "result_snapshot": {"dependency_status": "CURRENT"},
+                },
+            },
+            "diffuser_results": {
+                "ROOM-1": {"system_id": "SYS-1", "placement_ids": ["P1"]},
+            },
+        })
+        supply_group = widget.network_tree.topLevelItem(
+            widget.network_tree.topLevelItemCount() - 1
+        )
+        assert "Supply diffuser mappings" in supply_group.text(0)
+        item = supply_group.child(0)
+        widget.network_tree.setCurrentItem(item)
+        assert widget.map_diffuser_button.isEnabled()
+        widget.map_diffuser_button.click()
+        assert requests == [("SYS-1", "ROOM-1", "P1", "SUP-1", "T1")]
+    finally:
+        widget.close()
+
+
+def test_supply_diffuser_mapping_blocked_without_supply_terminal(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {},
+            "diffuser_results": {
+                "ROOM-1": {"system_id": "SYS-1", "placement_ids": ["P1"]},
+            },
+        })
+        supply_group = widget.network_tree.topLevelItem(0)
+        assert "Supply diffuser mappings (0/1)" in supply_group.text(0)
+        item = supply_group.child(0)
+        widget.network_tree.setCurrentItem(item)
+        assert item.text(1) == "UNMAPPED"
+        assert not widget.map_diffuser_button.isEnabled()
+    finally:
+        widget.close()
