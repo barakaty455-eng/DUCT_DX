@@ -7,7 +7,8 @@
 push time (`git ls-remote origin refs/heads/main`).
 
 > This report, and the audit documents that accompany it, are documentation-only commits placed
-> **on top of** the application release. The live remote tip therefore advances past `26a90d4`;
+> **on top of** the application release. The live remote tip therefore advances past `26a90d4`
+> (it is `feed58f` at the time of this update, with this refresh committed on top);
 > read it with `git rev-parse origin/main`. No source code changes accompany these documents.
 
 ---
@@ -46,7 +47,7 @@ push time (`git ls-remote origin refs/heads/main`).
 ## 3. Repository state at release
 
 - **Branch:** `main`
-- **HEAD:** `26a90d463bb556547e64ecafc83bb03036cf83fd`
+- **HEAD:** `26a90d463bb556547e64ecafc83bb03036cf83fd` at release; documentation-only commits (`26a90d4..feed58f` + this refresh) on top — live tip is `feed58f` (read with `git rev-parse origin/main`).
 - **Tracked working tree:** clean apart from one deliberately-uncommitted stray file (`G13.csv`,
   a test-run artifact — see §8). No tracked file is modified.
 - **Commits released:** 24 commits from the previous remote tip `5840490` to `26a90d4`, including
@@ -84,32 +85,95 @@ unconfirmed placement, stale network).
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Python 3.11.9 suite | `PYENV_VERSION=3.11.9 pytest` (project venv deps) | **2308 passed, 5 skipped, 1 warning in 238.76s** |
-| Python 3.12.8 suite | `.venv/bin/pytest` | **2308 passed, 5 skipped, 1 warning in 160.10s** |
+| Python 3.11.9 suite | `PYENV_VERSION=3.11.9 pytest` (project venv deps) | **2308 passed, 5 skipped, 1 warning in 146.37s** |
+| Python 3.12.8 suite | `.venv/bin/pytest` | **2308 passed, 5 skipped, 1 warning in 159.28s** |
 | Ruff | `.venv/bin/ruff check .` | **All checks passed!** |
 | Source compile | `.venv/bin/python -m compileall …` | exit 0 |
 | `git diff --check` | `git diff --check` | exit 0 (no whitespace/conflict errors) |
 
 No regressions: the historical baseline was 2,251 passed / 5 skipped; the released tree passes 2,308.
 
+### Focused test groups (subset of the full suite)
+
+Run with `.venv/bin/pytest -q <paths>`. Each group is a subset of the counts above (no separate
+totals claimed here to avoid double counting):
+
+| Area | Representative files |
+| --- | --- |
+| Engineering / pressure / sizing | `tests/test_duct_network.py`, `test_critical_path_pressure.py`, `test_fan_static_pressure.py`, `test_duct_design_round.py` |
+| Indoor Unit placement | `tests/test_room_component_placements.py`, `test_p3_canonical_placement_integrity.py` |
+| Diffuser distribution | `tests/test_phase12_ui_workflow.py`, `test_diffuser_placement_returns.py` |
+| Diffuser catalog | `tests/test_al_andalosia_2026_dataset.py`, `test_diffuser_catalog_records.py`, `test_diffuser_pressure_policy.py` |
+| Room Designer | `tests/test_room_designer_engineering.py`, `test_room_designer_undo.py`, `test_room_designer_toolbar.py` |
+| P4/P6 integration | `tests/test_p43_diffuser_return_duct_integration.py`, `test_p44_invalidation_and_persistence.py`, `test_p6_spatial_ui_integration.py` |
+| Duct routing | `tests/test_spatial_duct_router.py`, `test_routed_network_engineering.py` |
+| Persistence | `tests/test_project_persistence_migrations.py`, `test_p2_process_restart.py` |
+| CAD UI / real GUI | `tests/test_cad_gui_integration.py`, `test_app_smoke.py`, `test_phase12_ui_workflow.py` |
+
+### The five historical skips
+
+`tests/test_symbols.py` — **8 passed, 5 skipped** (`pytest tests/test_symbols.py -rs`):
+
+```
+SKIPPED [5] tests/test_symbols.py:55: original reference scripts are not available
+```
+
+The five skips are **unchanged from the historical baseline** and have the same cause: the original
+symbol reference scripts are still not present in the repository. This is a data-availability
+limitation (P3), not a regression.
+
+| Test | Missing reference script | Classification |
+| --- | --- | --- |
+| `test_matches_original[supply_diffuser]` | `supply_diffuser.py` | missing external reference script (data-availability) |
+| `test_matches_original[return_diffuser]` | `return_diffuser.py` | missing external reference script (data-availability) |
+| `test_matches_original[damper]` | `damper.py` | missing external reference script (data-availability) |
+| `test_matches_original[indoor_unit]` | `indoor_unit.py` | missing external reference script (data-availability) |
+| `test_matches_original[outdoor_unit]` | `outdoor_unit.py` | missing external reference script (data-availability) |
+
 ---
 
-## 7. Remaining limitations (documented, not hidden)
+## 7. Remaining limitations — prioritized (P0–P3)
 
-- **Room coverage / ADPI is not calculated.** `room_designer.py` emits
-  `coverage_status="not_calculated"` and the UI states spatial jet trajectory and ADPI are not
-  computed. This must not be presented as an ADPI result. *(Design-supported limitation.)*
-- **Diffuser throw/spacing and CAD routing are preliminary screening** — connected and correctly
-  labelled ("throw-proxy … not ADPI"; "Routes only; it does not size ducts"; "preliminary plan-view
-  drawing, not fabrication output").
-- **Auto room-detection is not exposed in the main app workflow.** The supported path is explicit
-  room capture/validation via CAD Room Studio. *(P3 convenience feature.)*
-- **Manufacturer page-level PDF verification is incomplete** because the original 34-PDF archive is
-  not present in the repository. *(Data availability, not a code defect.)*
-- **Fitting coefficient validity is intentionally `PROVISIONAL`** pending review completion.
+Produced by Phase 5 from the Phase 1–4 evidence. For each item: the responsible files/methods, the
+user-visible impact, whether code already exists, and (for calculations) the applicable reference.
 
-No P0 or P1 gap blocks the supported workflow; the items above are either deliberate design choices,
-correctly-disclosed non-calculations, or external data-availability constraints.
+### P0 — Release blockers: NONE
+
+No P0 remained at release. The main engineering workflow runs end-to-end and does not emit
+misleading engineering results: preliminary screening is labelled as such and ADPI is never claimed.
+
+### P1 — Important integration gaps: NONE
+
+Every step of the 18-step supported workflow is reachable and completable from the UI (Phase 4),
+and the Room Designer → P4 terminal handoff is production-wired (`main.py`
+`_calculate_p4_diffuser_for_system`).
+
+### P2 — Engineering enhancements safely implementable with available data: NONE
+
+No P2 could be added **without inventing data**. The obvious candidate, room coverage / ADPI
+(`room_designer.auto_distribute_diffusers` + `room_designer.py:3304`), requires the equipment-specific
+jet-trajectory / terminal-velocity data that the available catalogs do not publish; a proxy would
+have to be mislabelled as ADPI, which the mission forbids. The ASHRAE ADPI method lives in
+ASHRAE *Fundamentals*, which is **not** among the repository's local references (the local `books/`
+copies are the ASHRAE *Design Guide for Duct Systems* and the 2019 *HVAC Applications* handbook), so
+page-level verification is impossible here. Implementing it now is therefore correctly deferred.
+
+### P3 — Future improvements (unavailable data / larger work)
+
+| # | Gap | Files / methods | User-visible impact | Code exists? |
+| --- | --- | --- | --- | --- |
+| P3-1 | Room coverage / ADPI not calculated | `room_designer.py` (`coverage_status="not_calculated"`, `auto_distribute_diffusers`); `air_distribution/selection.py` | The UI shows throw **screening** only and states ADPI/coverage are not computed — honest, but no ADPI verdict is available | Partial (throw screening only) |
+| P3-2 | Automatic room-detection front-end not wired into the app | `CADViewer_Enhanced_Final/room_detection/engine.py` | Engineers select rooms explicitly via CAD Room Studio instead of an auto-detect step | Yes (standalone viewer); not app-wired by design |
+| P3-3 | Manufacturer page-level probe verification incomplete | `docs/ANDALOSIA_DIFFUSER_CATALOG_VERIFICATION.md`; catalog under `catalog/manufacturers/al_andalosia/2026/` | Catalog values are used from the company-specific 2026 source; per-PDF-page cross-checks are not reproducible | No (source archive absent) |
+| P3-4 | Five symbol tests skipped | `tests/test_symbols.py:55` | Symbol rendering is covered by 8 passing tests; 5 reference-comparison tests cannot run | No (original reference scripts absent) |
+| P3-5 | Fitting coefficient validity is `PROVISIONAL` | `duct_design/fitting/models.py:118`, `duct_design/fitting/ashrae_database/bridge.py:57` | Fitting losses compute correctly but are marked provisional pending review — deliberately honest | Yes (correctly gated) |
+
+Accepted-by-design items (not gaps): diffuser throw/spacing is labelled *screening*; spatial routing
+is labelled "routes only; it does not size ducts"; CAD export is a "preliminary plan-view drawing,
+not fabrication output". These are intentional and correctly disclosed.
+
+No P0, P1, or safely-implementable P2 gap blocks the supported workflow; the remaining items are
+deliberate design choices, correctly-disclosed non-calculations, or external-data constraints.
 
 ---
 
