@@ -350,8 +350,11 @@ def _watch_numeric(w):
     _check(w.text())
 
 
-def _btn(text, name=None, slot=None, tip=None):
-    b = QPushButton(text)
+def _btn(text, name=None, slot=None, tip=None, disabled_reason=None):
+    if disabled_reason:
+        b = ui_theme.ReasonButton(text, reason=disabled_reason, enabled_tooltip=tip or "")
+    else:
+        b = QPushButton(text)
     if name:
         b.setObjectName(name)
     b.setCursor(Qt.PointingHandCursor)
@@ -2117,12 +2120,15 @@ def _build_cart_page(app):
     cl.addWidget(app.cart_table, 1)
 
     row = QHBoxLayout()
-    app.cart_remove_btn = _btn("Remove Selected", "warning", app._remove_from_cart)
+    app.cart_remove_btn = _btn("Remove Selected", "warning", app._remove_from_cart,
+                               disabled_reason="Select one or more cart rows to remove.")
     app.cart_remove_btn.setEnabled(False)
-    app.cart_clear_btn = _btn("Clear Cart", "danger", app._clear_cart)
+    app.cart_clear_btn = _btn("Clear Cart", "danger", app._clear_cart,
+                              disabled_reason="The selection cart is empty.")
     app.cart_clear_btn.setEnabled(False)
     app.cart_export_btn = _btn("Export Cart  ▾", "success", None,
-                               "Choose a format: Excel, Word, PDF, CSV, HTML, JSON, Markdown.")
+                               "Choose a format: Excel, Word, PDF, CSV, HTML, JSON, Markdown.",
+                               disabled_reason="The selection cart is empty.")
     from PySide6.QtWidgets import QMenu
     menu = QMenu(app.cart_export_btn)
     from exporters import FORMATS as _F
@@ -2675,11 +2681,13 @@ def _build_diffuser_page(app):
     al.addWidget(_row("Candidate", app.diff_candidate_combo))
     quantity_row = QHBoxLayout()
     quantity_row.addWidget(_label("Quantity"))
-    app.diff_qty_minus_btn = _btn("−", "secondary",
-                                  lambda: app._adjust_diffuser_quantity(-1))
+    app.diff_qty_minus_btn = _btn(
+        "−", "secondary", lambda: app._adjust_diffuser_quantity(-1),
+        disabled_reason="Recalculate this system's diffuser candidates before reducing the quantity.")
     app.diff_quantity_label = _label("—", "hint")
-    app.diff_qty_plus_btn = _btn("+", "secondary",
-                                 lambda: app._adjust_diffuser_quantity(1))
+    app.diff_qty_plus_btn = _btn(
+        "+", "secondary", lambda: app._adjust_diffuser_quantity(1),
+        disabled_reason="Recalculate this system's diffuser candidates before increasing the quantity.")
     app.diff_qty_minus_btn.setEnabled(False)
     app.diff_qty_plus_btn.setEnabled(False)
     quantity_row.addWidget(app.diff_qty_minus_btn)

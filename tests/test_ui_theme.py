@@ -143,6 +143,46 @@ def test_first_blocking_reason_falls_back_to_any_failing_gate():
         {"a": True, "b": False}, {}, ["a"]) == "b is not satisfied."
 
 
+def test_reason_button_tracks_enable_transitions(qapp):
+    button = ui_theme.ReasonButton("Remove Selected", reason="Select one or more rows.")
+    assert button.isEnabled()
+    assert button.property("unavailableReason") == ""
+
+    button.setEnabled(False)
+    assert button.property("unavailableReason") == "Select one or more rows."
+    assert button.accessibleDescription() == "Select one or more rows."
+    assert "Select one or more rows." in button.toolTip()
+
+    button.setEnabled(True)
+    assert button.property("unavailableReason") == ""
+    assert button.accessibleDescription() == ""
+    assert button.toolTip() == ""
+
+    button.setEnabled(False)
+    assert button.property("unavailableReason") == "Select one or more rows."
+
+
+def test_reason_button_restores_enabled_tooltip(qapp):
+    button = ui_theme.ReasonButton(
+        "Export Cart", reason="The selection cart is empty.",
+        enabled_tooltip="Choose a format.")
+    button.setEnabled(False)
+    assert button.toolTip().startswith("Unavailable —")
+    button.setEnabled(True)
+    assert button.toolTip() == "Choose a format."
+
+
+def test_reason_button_keeps_gate_specific_reason_for_current_state(qapp):
+    button = ui_theme.ReasonButton("Apply fitting losses", reason="Generic reason.")
+    button.setEnabled(False)
+    ui_theme.set_disabled_reason(button, "Resolve a complete fitting set first.")
+    assert button.toolTip() == "Unavailable — Resolve a complete fitting set first."
+
+    button.setEnabled(True)
+    button.setEnabled(False)
+    assert button.toolTip() == "Unavailable — Generic reason."
+
+
 # ---------------------------------------------------------------------------
 # status pill
 # ---------------------------------------------------------------------------

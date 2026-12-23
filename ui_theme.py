@@ -9,6 +9,7 @@ Everything visual is defined here once and reused everywhere:
 * ``build_stylesheet`` -> the application-wide Qt style sheet generated from tokens
 * ``make_button``      -> the standard button factory (primary / secondary / …)
 * ``apply_variant``    -> re-style an existing button onto the shared system
+* ``ReasonButton``     -> push button whose disabled explanation tracks its state
 * ``set_disabled_reason`` / ``clear_disabled_reason``
                        -> every disabled control explains *why* it is unavailable
 * ``first_blocking_reason``
@@ -20,7 +21,7 @@ dialogs all consume these tokens so the application keeps one identity.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 # ═══════════════════════════════════════════════════════════════
@@ -411,6 +412,50 @@ def clear_disabled_reason(widget) -> None:
     widget.setAccessibleDescription("")
     widget.setProperty("unavailableReason", "")
     widget.setToolTip("")
+
+
+class ReasonButton(QPushButton):
+    """Button that keeps its "why is this unavailable" explanation in step.
+
+    ``changeEvent`` is one of Qt's own virtual methods, so Qt dispatches it
+    directly to this Python subclass: no event filter and no second ``QObject``
+    is ever created. That matters because installing a Python event filter on
+    ordinary application buttons puts extra objects into the reference graph and
+    changes garbage-collection timing (it reproduced a native crash in the
+    background DXF reader tests). A subclass keeps widget construction and
+    lifetime exactly as before.
+
+    ``reason`` is shown while the button is disabled, ``enabled_tooltip`` is
+    restored as soon as the button becomes usable again. A gate that computes a
+    more precise explanation can still call :func:`set_disabled_reason` right
+    after its own ``setEnabled(False)`` and it will win, because the enabled
+    state change is delivered first.
+    """
+
+    def __init__(self, text: str = "", reason: str = "",
+                 enabled_tooltip: str = "", parent=None) -> None:
+        super().__init__(text, parent)
+        self._unavailable_reason = (reason or "").strip()
+        self._enabled_tooltip = enabled_tooltip
+        self._sync_disabled_reason()
+
+    def changeEvent(self, event) -> None:  # noqa: N802 (Qt virtual)
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange:
+            self._sync_disabled_reason()
+
+    def set_unavailable_reason(self, reason: str) -> None:
+        """Replace the explanation used the next time this button is disabled."""
+        self._unavailable_reason = (reason or "").strip()
+        self._sync_disabled_reason()
+
+    def _sync_disabled_reason(self) -> None:
+        if self.isEnabled():
+            self.setAccessibleDescription("")
+            self.setProperty("unavailableReason", "")
+            self.setToolTip(self._enabled_tooltip)
+        else:
+            set_disabled_reason(self, self._unavailable_reason)
 
 
 def explain_enabled_state(widget, conditions: dict, messages: dict, order, *,

@@ -8,6 +8,7 @@ from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
+import ui_theme
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -202,7 +203,9 @@ class DuctDesignTab(QWidget):
         self.integration_system_combo = QComboBox()
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
-        self.load_cart_network_button = QPushButton("Preview Selection Cart")
+        self.load_cart_network_button = ui_theme.ReasonButton(
+            "Preview Selection Cart",
+            reason="Add equipment to the Selection Cart before previewing its network.")
         icons.set_button(self.load_cart_network_button, "load", role="default")
         self.load_cart_network_button.setObjectName("secondary")
         self.load_cart_network_button.clicked.connect(
