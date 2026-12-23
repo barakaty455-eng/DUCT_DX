@@ -2044,15 +2044,17 @@ class Main(QMainWindow):
 
     def _on_view_hover(self, idx):
         if idx < 0 or not (0 <= idx < len(self.rooms)):
+            if self.a_focus.isChecked():
+                self._apply_focus()
+            else:
+                row = self.table.currentRow()
+                self.view.highlight_room(
+                    row if 0 <= row < len(self.rooms) else -1, center=False)
             return
-        if idx == self.table.currentRow():
-            return
-        self.table.blockSignals(True)
-        self.table.selectRow(idx)
-        self.table.blockSignals(False)
         if self.a_focus.isChecked():
-            self._focus_idx = idx
-            self._apply_focus()
+            # Hover is temporary visual feedback; it must not replace the
+            # user's deliberate focus-room choice.
+            self.view.highlight_room(idx, center=False)
         else:
             self.view.highlight_room(idx, center=False)
 

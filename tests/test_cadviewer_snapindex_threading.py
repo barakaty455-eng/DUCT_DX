@@ -433,3 +433,46 @@ def test_build_snap_data_is_geometrically_consistent():
     assert a[1].vertices == b[1].vertices
     assert a[1].midpoints == b[1].midpoints
     assert math.isfinite(a[1].cell)
+
+
+def test_view_hover_highlights_without_changing_multirow_table_selection(qapp):
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QItemSelectionModel
+    from PySide6.QtWidgets import QTableWidget
+    from CADViewer_Enhanced_Final.main import Main
+
+    table = QTableWidget(3, 1)
+    table.setSelectionBehavior(table.SelectionBehavior.SelectRows)
+    table.setSelectionMode(table.SelectionMode.ExtendedSelection)
+    selection = table.selectionModel()
+    selection.select(
+        table.model().index(0, 0),
+        QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+    )
+    selection.select(
+        table.model().index(2, 0),
+        QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+    )
+    selection.setCurrentIndex(
+        table.model().index(2, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
+    before = tuple(index.row() for index in table.selectionModel().selectedRows())
+    highlighted = []
+    target = SimpleNamespace(
+        table=table,
+        rooms=[object(), object(), object()],
+        a_focus=SimpleNamespace(isChecked=lambda: False),
+        view=SimpleNamespace(
+            highlight_room=lambda row, center=False: highlighted.append((row, center))),
+    )
+
+    Main._on_view_hover(target, 1)
+
+    during = tuple(index.row() for index in table.selectionModel().selectedRows())
+    assert during == before == (0, 2)
+    assert highlighted[-1] == (1, False)
+
+    Main._on_view_hover(target, -1)
+    after = tuple(index.row() for index in table.selectionModel().selectedRows())
+    assert after == before
+    assert highlighted[-1] == (2, False)
