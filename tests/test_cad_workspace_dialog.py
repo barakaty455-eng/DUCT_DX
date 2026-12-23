@@ -6,6 +6,8 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from types import SimpleNamespace
+
 from PySide6.QtWidgets import QApplication, QDialog
 
 
@@ -92,7 +94,9 @@ def test_worker_timeout_does_not_force_destroy_running_qthread(dialog, monkeypat
 
 
 def test_accept_button_tracks_selected_room_and_resolved_import(dialog):
-    dialog.adapter.cad_import = object()
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/selected-room.dxf", target_units="meters"
+    )
     dialog.adapter.source_path = "/tmp/selected-room.dxf"
     dialog.adapter.resolved_units = "m"
     dialog.adapter.viewer.drawing = object()
@@ -102,12 +106,21 @@ def test_accept_button_tracks_selected_room_and_resolved_import(dialog):
 
     dialog._update_selection_status()
 
+    conditions = dialog._accept_conditions()
+    assert all(conditions[name] for name in (
+        "cad_import_present", "source_path_present",
+        "cad_import_matches_active_source", "cad_import_targets_meters",
+        "resolved_units_valid", "drawing_present", "selected_room", "worker_idle",
+        "import_ready",
+    ))
     assert dialog._update_accept_state() is True
     assert dialog.accept_button.isEnabled()
 
 
 def test_accept_button_stays_disabled_without_resolved_units_or_room_selection(dialog):
-    dialog.adapter.cad_import = object()
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/selected-room.dxf", target_units="meters"
+    )
     dialog.adapter.source_path = "/tmp/selected-room.dxf"
     dialog.adapter.resolved_units = None
     dialog.adapter.viewer.drawing = object()
@@ -125,7 +138,9 @@ def test_accept_button_stays_disabled_without_resolved_units_or_room_selection(d
 
 
 def test_accept_button_stays_disabled_while_cad_worker_is_running(dialog, monkeypatch):
-    dialog.adapter.cad_import = object()
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/selected-room.dxf", target_units="meters"
+    )
     dialog.adapter.source_path = "/tmp/selected-room.dxf"
     dialog.adapter.resolved_units = "m"
     dialog.adapter.viewer.drawing = object()
@@ -140,4 +155,146 @@ def test_accept_button_stays_disabled_while_cad_worker_is_running(dialog, monkey
     monkeypatch.setattr(dialog.adapter.viewer, "_worker", FakeWorker(), raising=False)
 
     assert dialog._update_accept_state() is False
+    assert not dialog.accept_button.isEnabled()
+
+
+def test_selected_g13_state_recovers_after_cad_worker_finishes(qapp, monkeypatch):
+    """The visible selected-room status must recover after transient worker-busy state."""
+    from pathlib import Path
+    from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
+    from CADViewer_Enhanced_Final.core import Room
+    from integration.cadviewer_adapter import UNIT_SCALES
+
+    from integration.cad_workspace_dialog import CADWorkspaceDialog
+
+    dialog = CADWorkspaceDialog()
+    path = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final" / "sample_real_plan.dxf"
+    loop = QEventLoop()
+    imported = {}
+    dialog.adapter.import_dxf_async(
+        path, "m",
+        lambda units: (imported.update(units=units), loop.quit()),
+        lambda message: (imported.update(error=message), loop.quit()),
+    )
+    QTimer.singleShot(30_000, loop.quit)
+    loop.exec()
+    qapp.processEvents()
+    assert "error" not in imported
+    assert dialog.adapter.cad_import is not None
+    assert dialog.adapter.source_path == str(path)
+    dialog.adapter._apply_units(str(path), None, "m")
+    dialog.unit_override.setCurrentIndex(dialog.unit_override.findData("m"))
+    dialog.adapter.viewer.drawing.unit_scale = UNIT_SCALES["m"]
+
+    # G13 measurement fixture from G13.csv: area 33.39 m² and perimeter
+    # 24.36 m to the table's two-decimal display precision.
+    width = (12.18 + (14.7924 ** 0.5)) / 2
+    height = (12.18 - (14.7924 ** 0.5)) / 2
+    room = Room(
+        points=[(0, 0), (width, 0), (width, height), (0, height)],
+        name="G13",
+    )
+    dialog.adapter.viewer.rooms = [room]
+    dialog.adapter.viewer.refresh_rooms()
+    dialog.adapter.viewer.table.selectRow(0)
+
+    class FinishingWorker(QObject):
+        finished = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.running = True
+
+        def isRunning(self):
+            return self.running
+
+    worker = FinishingWorker()
+    monkeypatch.setattr(dialog.adapter.viewer, "_worker", worker, raising=False)
+    dialog._update_selection_status()
+    values = dialog._accept_conditions()
+    assert values == {
+        "cad_import_present": True,
+        "source_path_present": True,
+        "cad_import_matches_active_source": True,
+        "cad_import_targets_meters": True,
+        "resolved_units_valid": True,
+        "drawing_present": True,
+        "selected_row_present": True,
+        "selected_room": True,
+        "worker_idle": False,
+        "import_ready": True,
+    }
+    assert room.area_m2() == pytest.approx(33.39, abs=0.01)
+    assert room.perimeter_m() == pytest.approx(24.36, abs=0.01)
+    assert dialog.adapter.viewer.table.item(0, 0).text() == "G13"
+    assert dialog.adapter.viewer.table.item(0, 1).text() == "33.39"
+    assert dialog.adapter.viewer.table.item(0, 2).text() == "24.36"
+    assert dialog.selection_status.text() == (
+        "1 room(s) selected. Review geometry, holes, and measurements in CADViewer."
+    )
+    assert not dialog.accept_button.isEnabled()
+
+    def finish_worker():
+        worker.running = False
+        worker.finished.emit()
+
+    QTimer.singleShot(75, finish_worker)
+    loop = QEventLoop()
+    QTimer.singleShot(500, loop.quit)
+    loop.exec()
+    qapp.processEvents()
+
+    assert dialog._accept_conditions()["worker_idle"] is True
+    assert dialog.accept_button.isEnabled()
+    dialog.accept_workspace()
+    assert dialog.result() == QDialog.Accepted
+    assert dialog.workspace_result is not None
+    assert dialog.workspace_result.accepted_candidates[0].name == "G13"
+    dialog.adapter.close()
+    dialog.close()
+
+
+def test_invalid_units_missing_import_and_stale_worker_stay_blocked(dialog, monkeypatch):
+    from types import SimpleNamespace
+
+    viewer = dialog.adapter.viewer
+    viewer.drawing = object()
+    viewer.rooms = [object()]
+    viewer.table.setRowCount(1)
+    viewer.table.selectRow(0)
+
+    dialog.adapter.cad_import = None
+    dialog.adapter.source_path = "/tmp/old.dxf"
+    dialog.adapter.resolved_units = "m"
+    assert not dialog._update_accept_state()
+    assert not dialog.accept_button.isEnabled()
+
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/old.dxf", target_units="meters"
+    )
+    dialog.adapter.resolved_units = "unknown"
+    assert not dialog._update_accept_state()
+    assert not dialog.accept_button.isEnabled()
+
+    dialog.adapter.resolved_units = "m"
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/different.dxf", target_units="meters"
+    )
+    assert not dialog._update_accept_state()
+    assert not dialog.accept_button.isEnabled()
+
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/old.dxf", target_units="inches"
+    )
+    assert not dialog._update_accept_state()
+    assert not dialog.accept_button.isEnabled()
+
+    dialog.adapter.cad_import = SimpleNamespace(
+        path="/tmp/old.dxf", target_units="meters"
+    )
+    class Worker:
+        def isRunning(self):
+            return True
+    monkeypatch.setattr(viewer, "_worker", Worker(), raising=False)
+    assert not dialog._update_accept_state()
     assert not dialog.accept_button.isEnabled()
