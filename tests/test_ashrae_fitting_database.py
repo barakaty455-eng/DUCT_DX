@@ -93,6 +93,26 @@ def test_safe_equation_and_bilinear_table_interpolation(fitting_db):
     assert result.source_version == "test-1"
 
 
+def test_equation_trace_reaches_loss_without_approving_applicability(fitting_db):
+    from duct_design.fitting.engine import calculate_fitting_loss
+    from duct_design.fitting.models import FittingGeometry, FittingType, ReferenceVelocity
+
+    evaluation = fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+    fitting = fitting_input_from_evaluation(
+        evaluation, fitting_id="F-01", segment_id="S-01", airflow_cfm=500,
+        air_density_kg_m3=1.2, fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+    )
+    loss = calculate_fitting_loss(fitting)
+    assert evaluation.equation_trace == ((1, "Co=fcn(X,Y,1)"),)
+    assert loss.evaluation_equations == evaluation.equation_trace
+    assert loss.source_database_sha256 == fitting_db.sha256
+    assert loss.coefficient_definition == "Co"
+    assert loss.applicability_status.value == "PROVISIONAL"
+    assert loss.pressure_loss_pa == pytest.approx(loss.k * loss.dynamic_pressure_pa)
+
+
 def test_table_extrapolation_is_rejected(fitting_db):
     with pytest.raises(AshraeEvaluationError, match="outside"):
         fitting_db.evaluate("TST-1", {"X": 11, "Y": 5})

@@ -99,6 +99,7 @@ def _fitting_input_from_dict(payload: Mapping[str, Any]) -> FittingInput:
             "evaluation_input_units",
             "evaluation_outputs",
             "evaluation_output_units",
+            "evaluation_equations",
         ):
             coefficient_values[key] = tuple(
                 tuple(item) for item in (coefficient_values.get(key) or ())

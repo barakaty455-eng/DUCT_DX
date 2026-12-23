@@ -50,11 +50,11 @@ def coefficient_from_evaluation(
     return FittingCoefficient(
         coefficient_id=f"ASHRAE-{evaluation.fitting.key}-{variable}",
         fitting_type=fitting_type, k=value, reference_velocity=reference_velocity,
-        # Source validation and successful equation evaluation do not approve
-        # geometry applicability; the engine evaluates that independently.
-        source=CoefficientSource.VERIFIED_REFERENCE,
+        # The source is traceable, but its applicability to the installed
+        # fitting remains provisional until independently established.
+        source=CoefficientSource.CATALOG_REFERENCE,
         source_reference=f"ASHRAE Duct Fitting Database v{evaluation.source_version}, {evaluation.fitting.key}, output {variable}",
-        validity=CoefficientValidity.VERIFIED,
+        validity=CoefficientValidity.PROVISIONAL,
         source_document="ASHRAE Duct Fitting Database",
         coefficient_definition=variable,
         source_version=evaluation.source_version,

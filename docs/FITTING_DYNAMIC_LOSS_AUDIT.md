@@ -19,11 +19,10 @@ JSON exports retain the complete result model.
 A validated source dataset and a successful numerical evaluation are separate
 from proof that a coefficient applies to a particular installed fitting.
 
-The bridge identifies evaluated ASHRAE data as `VERIFIED_REFERENCE` and marks
-the source/evaluation validity `VERIFIED`. This records that the supplied
-source data are accepted as validated and that the database evaluator returned
-a finite coefficient. It does **not** automatically approve the fitting for
-construction or waive the applicability checks.
+The bridge retains evaluated ASHRAE data as `CATALOG_REFERENCE` with
+`PROVISIONAL` coefficient validity. Source version, hash and equation trace
+identify the evaluated data. Successful evaluation does not establish the
+coefficient's applicability to the installed fitting or approve construction.
 
 The applicability engine remains an independent gate. It requires the
 appropriate source classification, source document/page, the required
