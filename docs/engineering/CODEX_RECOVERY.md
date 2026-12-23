@@ -90,3 +90,17 @@ tests lack original reference scripts. Ruff and diff checks passed.
 Undo/redo full suites passed on 3.11.9 and 3.12.8 with 2202 passed,
 5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-undo-VERSION.log`.
 Ruff and diff checks passed.
+
+## Diffuser Selection controls
+
+- Undo/redo pushed as `43dabaaa955a4163b377707998611c5c3a076b7f`;
+  remote main verified.
+- Moved Recalculate and Auto-Select above the scrolling input pane. The
+  catalog notice is concise, with the full product limitations in Details.
+  Updated the notice to reflect the approved source policy.
+- Focused tests passed 70 tests. Ruff and diff checks passed.
+- Inspected `/tmp/ductdx-diffuser-1366.png` at 1366×768.
+- Full-suite validation is next.
+
+Diffuser UI full suites passed on 3.11.9 and 3.12.8 with 2203 passed,
+5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-diffuser-ui-VERSION.log`.

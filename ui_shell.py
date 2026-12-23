@@ -2590,46 +2590,48 @@ def _build_diffuser_page(app):
         "Diffuser Selection",
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
 
-    app.diffuser_catalog_notice = QLabel(
-        "CATALOG EVIDENCE WARNING — Al-Andalosia tables are transcribed from third-party copies; the current controlled revision and original Intertek reports are not verified. The 4SCD 18×18 table prints AK=0.13 ft², an anomalous value withheld from numeric selection. AK=0.977/1.13 ft² belongs to 16-inch 4CCD round-neck rows; 18×18/21×21 are fit dimensions, not 4SCD sizes. The 4SCD 21×21 table prints AK=1.54 ft². The 3SCD table reports CFM/FPM and side-A flow but no side-B flow or numeric NC; a separate SCD3 dB(A) source is not mapped to it. Throw terminal-velocity basis remains incomplete. CCD return automatic selection is disabled because its CFM/AK basis is not verified. Legacy T50/L is a proxy only; terminal-velocity definitions conflict across copies. All results are preliminary pending manufacturer confirmation."
-    )
-    app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
-    app.diffuser_catalog_notice.setWordWrap(True)
-    app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
-    v.addWidget(app.diffuser_catalog_notice)
-
-    # The 2026 source bundle is reviewable but never becomes selectable
-    # merely because a user opens this screen or reviews its transcription.
     from catalog.al_andalosia_2026_review import load_review_rows
     _, review_metadata = load_review_rows()
-    reviewed_count = review_metadata["source_data_user_reviewed_record_count"]
     total_count = review_metadata["record_count"]
+    reviewed_count = review_metadata["source_data_user_reviewed_record_count"]
     pending_families = ", ".join(
         review_metadata["source_data_review_pending_families"]
     ) or "none"
-    app.diffuser_2026_status = QLabel(
-        f"AL-ANDALOSIA 2026 DATASET — {total_count} source rows; "
-        f"{reviewed_count} owner source-reviewed; "
-        f"{total_count - reviewed_count} awaiting owner source review "
-        f"({pending_families}). Supplier verification and family-specific "
-        "engineering approval remain separate, mandatory gates. "
-        "Automatic selection remains DISABLED; legacy calculations are unchanged."
+    app.diffuser_catalog_details = (
+        f"Al-Andalosia 2026: {total_count} source rows; {reviewed_count} "
+        f"owner source-reviewed; {total_count - reviewed_count} pending transcription "
+        f"review ({pending_families}). The technical office approves the supplied "
+        "catalog source for automatic selection. Manufacturer verification remains "
+        "separate. Each operating point must satisfy the requested engineering checks.\n\n"
+        "The 4SCD 18×18 table prints AK=0.13 ft², an anomalous value withheld "
+        "from numeric selection. AK=0.977/1.13 ft² belongs to 16-inch 4CCD "
+        "round-neck rows; 18×18/21×21 are fit dimensions, not 4SCD sizes. "
+        "The 4SCD 21×21 table prints AK=1.54 ft². The 3SCD table reports "
+        "CFM/FPM and side-A flow but no side-B flow or numeric NC; a separate "
+        "SCD3 dB(A) source is not mapped to it. Throw terminal-velocity basis "
+        "remains incomplete. CCD return pressure and AK require applicable "
+        "source bases. Legacy T50/L is a proxy only; terminal-velocity "
+        "definitions conflict across copies. Results remain preliminary."
     )
+    app.diffuser_2026_status = QLabel(
+        "Al-Andalosia 2026 · Approved source · Engineering checks apply"
+    )
+    app.diffuser_catalog_notice = app.diffuser_2026_status
     app.diffuser_2026_status.setObjectName("diffuser2026CatalogStatus")
     app.diffuser_2026_status.setWordWrap(True)
-    app.diffuser_2026_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-    app.diffuser_2026_status.setStyleSheet(
-        "QLabel#diffuser2026CatalogStatus {background: rgba(59,130,246,0.10); "
-        "color: #bfdbfe; border: 1px solid rgba(59,130,246,0.35); "
-        "border-radius: 6px; padding: 8px;}"
-    )
     review_actions = QHBoxLayout()
     review_actions.addWidget(app.diffuser_2026_status, 1)
+    app.diffuser_catalog_details_btn = _btn(
+        "Details", "secondary",
+        lambda: QMessageBox.information(
+            app, "Diffuser catalog evidence", app.diffuser_catalog_details),
+        "Show source approval, verification and product limitations.",
+    )
+    review_actions.addWidget(app.diffuser_catalog_details_btn)
     app.diffuser_2026_review_btn = _btn(
         "Review 2026 Source Data", "secondary",
         lambda: _open_al_andalosia_2026_review(app),
-        "Open the searchable, read-only source table with PDF/page/table/row provenance. "
-        "Reviewing source values does not approve them for automatic selection.",
+        "Open the searchable source table with PDF/page/table/row provenance.",
     )
     review_actions.addWidget(app.diffuser_2026_review_btn)
     v.addLayout(review_actions)
@@ -2844,11 +2846,12 @@ def _build_diffuser_page(app):
     app.diff_apply_fallback_btn.setEnabled(False)
     recalc_row.addWidget(app.diff_recalc_btn)
     recalc_row.addWidget(app.diff_apply_fallback_btn)
-    lv.addLayout(recalc_row)
 
     app.diff_auto_btn = _btn("\u2699\ufe0f  Auto-Select All Systems", "success",
                              lambda: app._auto_select_all_diffusers())
-    lv.addWidget(app.diff_auto_btn)
+    recalc_row.addWidget(app.diff_auto_btn)
+    recalc_row.addStretch(1)
+    v.insertLayout(2, recalc_row)
     lv.addStretch()
     split.addWidget(_scroll(left))
 
