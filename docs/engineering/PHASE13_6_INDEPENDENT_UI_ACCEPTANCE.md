@@ -305,9 +305,11 @@ triggered") is not met — see §7.3 — and they are recorded as NOT VERIFIED r
 Performed with a normal merge commit (`--no-ff`) so the Phase 13.5 implementation history and this
 audit remain in the graph. No squash, no rebase, no force-push.
 
-Merge commit: `TO BE RECORDED` — `ui/phase13-5-professional-overhaul` → `main`.
-The exact SHA, its parents and the post-merge verification results are recorded in §8 of this
-document by the commit that finalises the audit, once the merge itself has run.
+Merge commit: `729aa2278511b64af2bde24aaea9f9236c97d135` —
+`ui/phase13-5-professional-overhaul` → `main`.
+Parents: `5840490ecf7340960500cbe178f961b4e261b4fd` (previous `main`) and
+`43e0ff8a66e7138927b6a5cabba28c78794c7aa7` (audited feature branch head).
+The merge was clean — no conflict, no squash, no rebase, no force-push.
 
 ### 7.3 GitHub Actions protection — push withheld
 
