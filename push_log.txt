@@ -1,0 +1,10 @@
+==========================================
+ DUCT_DX - FULL GIT BACKUP AND GITHUB PUSH
+==========================================
+Remote: https://github.com/barakaty455-eng/DUCT_DX.git
+
+[1/9] Saving current Git state...
+
+[2/9] Checking ignored and untracked files...
+
+[3/9] Saving all current tracked and untracked work...
