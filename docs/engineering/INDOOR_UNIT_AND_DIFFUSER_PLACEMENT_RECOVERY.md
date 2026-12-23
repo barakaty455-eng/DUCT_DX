@@ -83,8 +83,8 @@ Validation on the committed source state:
 
 | Command | Result |
 | --- | --- |
-| `QT_QPA_PLATFORM=offscreen python -m pytest -q` (Python 3.12.8) | 2,251 passed, 5 skipped, 0 failed; 146.45 s; exit 0. Log: `/tmp/ductdx-placement-py312.log` |
-| `QT_QPA_PLATFORM=offscreen PYENV_VERSION=3.11.9 python -m pytest -q` | 2,251 passed, 5 skipped, 0 failed; 146.24 s; exit 0. Log: `/tmp/ductdx-placement-py311.log` |
+| `python --version && python -m pytest -q -rs` (Python 3.12.8) | 2,251 passed, 5 skipped, 0 failed; 146.45 s; exit 0. Log: `/tmp/ductdx-placement-py312.log` |
+| `PYENV_VERSION=3.11.9 python --version && PYENV_VERSION=3.11.9 python -m pytest -q -rs` | 2,251 passed, 5 skipped, 0 failed; 146.24 s; exit 0. Log: `/tmp/ductdx-placement-py311.log` |
 | `ruff check .` | Passed |
 | `python -m compileall -q room_designer.py main.py integration tests` | Passed |
 | `git diff --check` | Passed before commit |
