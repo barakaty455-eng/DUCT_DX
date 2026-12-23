@@ -75,3 +75,18 @@ Room Designer validation passed on Python 3.11.9 and 3.12.8.
 Both full runs reported 2201 passed, 5 skipped, 1 warning, exit 0.
 Logs are `/tmp/ductdx-toolbar-VERSION.log`. The same five symbol
 tests lack original reference scripts. Ruff and diff checks passed.
+
+## Undo and redo
+
+- Toolbar task pushed as `b4f01341a4b5b4863e1c99b52d38061baa9c1c8f`;
+  remote main verified.
+- Added room edit history and Ctrl+Z / Ctrl+Y. Restoring geometry uses
+  the canonical synchronization path, advances revisions and keeps results
+  stale until revalidated. New edits clear redo history.
+- Focused undo, toolbar and CAD Studio tests passed 20 tests.
+- Inspected `/tmp/ductdx-room-designer-1366.png` at 1366×768.
+- Full-suite validation is next.
+
+Undo/redo full suites passed on 3.11.9 and 3.12.8 with 2202 passed,
+5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-undo-VERSION.log`.
+Ruff and diff checks passed.

@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import uuid
+from copy import deepcopy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -27,10 +28,12 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QKeySequence,
     QPainter,
     QPainterPath,
     QPen,
     QPolygonF,
+    QShortcut,
     QSurfaceFormat,
 )
 from PySide6.QtWidgets import (
@@ -2019,6 +2022,11 @@ class RoomDesignerDialog(QDialog):
         self._canvas_refresh_timer.timeout.connect(
             self._flush_canvas_refresh)
         self.build_ui()
+        self._undo_history = []
+        self._redo_history = []
+        self._history_restoring = False
+        self._history_current = deepcopy(self.room.to_dict())
+        self._update_history_buttons()
 
     def accept(self):
         """Apply the same engineering save gates before closing the designer."""
@@ -2257,6 +2265,10 @@ class RoomDesignerDialog(QDialog):
         self.btn_auto_dist = QPushButton("🎯 Auto-Space (Balanced Distribution)")
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
+        self.btn_undo = QPushButton("Undo")
+        self.btn_redo = QPushButton("Redo")
+        self.btn_undo.setToolTip("Undo room edit (Ctrl+Z)")
+        self.btn_redo.setToolTip("Redo room edit (Ctrl+Y)")
         self.btn_export_dxf = QPushButton("Export Room DXF")
         icons.set_button(self.btn_indoor_unit, "rooftop_unit", role="default")
         icons.set_button(self.btn_auto_dist, "diffuser", role="accent")
@@ -2269,7 +2281,7 @@ class RoomDesignerDialog(QDialog):
 
         for widgets in (
             (self.btn_draw, self.btn_select, self.btn_pick_close, self.btn_del_wall,
-             self.btn_door, self.btn_window, self.btn_damper),
+             self.btn_door, self.btn_window, self.btn_damper, self.btn_undo, self.btn_redo),
             (self.btn_indoor_unit, self.btn_outdoor_unit, self.btn_auto_dist,
              self.btn_fit, self.btn_clear, self.btn_export_dxf, self.chk_osnap, self.chk_ortho),
         ):
@@ -2293,6 +2305,12 @@ class RoomDesignerDialog(QDialog):
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
+        self.btn_undo.clicked.connect(self.undo_edit)
+        self.btn_redo.clicked.connect(self.redo_edit)
+        self.undo_shortcut = QShortcut(QKeySequence.Undo, self)
+        self.redo_shortcut = QShortcut(QKeySequence("Ctrl+Y"), self)
+        self.undo_shortcut.activated.connect(self.undo_edit)
+        self.redo_shortcut.activated.connect(self.redo_edit)
         self.btn_export_dxf.clicked.connect(self.export_room_dxf)
         self.chk_osnap.toggled.connect(lambda v: setattr(self.plan, 'osnap_active', v))
         self.chk_ortho.toggled.connect(lambda v: setattr(self.plan, 'ortho_snap', v))
@@ -2878,6 +2896,7 @@ class RoomDesignerDialog(QDialog):
         self._refresh_diffuser_patterns()
         self._update_action_buttons()
         self._canvas_refresh_timer.start()
+        self._record_room_edit()
 
     def _flush_canvas_refresh(self):
         if self._syncing:
@@ -2913,8 +2932,11 @@ class RoomDesignerDialog(QDialog):
         self.refresh_metrics()
         self._update_action_buttons()
         self._syncing = False
+        self._record_room_edit()
 
     def on_meta_changed(self):
+        if self._syncing:
+            return
         self.room.name = self.name_edit.text()
         self.room.height = self.height_spin.value()
         self.room.wall_thickness = self.thick_spin.value()
@@ -2923,6 +2945,7 @@ class RoomDesignerDialog(QDialog):
         self._update_3d()
         self.refresh_metrics()
         self._update_action_buttons()
+        self._record_room_edit()
 
     def update_ui_from_room(self):
         self._invalidate_layout_if_geometry_changed()
@@ -2936,6 +2959,56 @@ class RoomDesignerDialog(QDialog):
         self.refresh_metrics()
         self._update_action_buttons()
         self._syncing = False
+        self._record_room_edit()
+
+    def _update_history_buttons(self):
+        self.btn_undo.setEnabled(bool(self._undo_history))
+        self.btn_redo.setEnabled(bool(self._redo_history))
+
+    def _record_room_edit(self):
+        if not hasattr(self, "_history_current") or self._history_restoring:
+            return
+        snapshot = deepcopy(self.room.to_dict())
+        if snapshot != self._history_current:
+            self._undo_history.append(self._history_current)
+            del self._undo_history[:-100]
+            self._redo_history.clear()
+            self._history_current = snapshot
+            self._update_history_buttons()
+
+    def _restore_room_edit(self, snapshot):
+        """Restore edits without rolling back the canonical geometry revision."""
+        restored = Room.from_dict(deepcopy(snapshot))
+        restored.geometry_revision = self.room.geometry_revision
+        self._history_restoring = True
+        try:
+            self.room.__dict__.update(restored.__dict__)
+            for placement in (*self.room.diffusers, *self.room.returns):
+                if (placement.geometry_revision is not None
+                        and placement.geometry_revision != self.room.geometry_revision):
+                    placement.stale = True
+                    placement.stale_reason = "Room geometry revision changed; revalidate placement."
+                    self.room.layout_stale = True
+                    self.layout_stale = True
+            self.update_ui_from_room()
+            self._history_current = deepcopy(self.room.to_dict())
+        finally:
+            self._history_restoring = False
+        self._update_history_buttons()
+
+    def undo_edit(self):
+        if not self._undo_history:
+            return
+        snapshot = self._undo_history.pop()
+        self._redo_history.append(self._history_current)
+        self._restore_room_edit(snapshot)
+
+    def redo_edit(self):
+        if not self._redo_history:
+            return
+        snapshot = self._redo_history.pop()
+        self._undo_history.append(self._history_current)
+        self._restore_room_edit(snapshot)
 
     def populate_table(self):
         self.table.setRowCount(len(self.room.walls))
