@@ -6954,10 +6954,11 @@ class App(QMainWindow):
             if hasattr(self, "diff_model_name"):
                 self.diff_model_name.setText("Loading diffuser state…")
             if hasattr(self, "diff_metrics_lbl"):
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "Waiting for candidates and metrics for the active system.")
             if hasattr(self, "diff_rationale_lbl"):
-                self.diff_rationale_lbl.setText("")
+                ui_shell.set_diffuser_rationale(self.diff_rationale_lbl, {})
         self._diffuser_active_system_key = sys_name or None
         if not sys_name or sys_name not in self.cart:
             self._clear_diffuser_candidate_choices()
@@ -6965,7 +6966,7 @@ class App(QMainWindow):
         item = self.cart[sys_name]
         from airflow_utils import airflow_summary_text, design_airflow_cfm
         if hasattr(self, "diff_airflow_lbl"):
-            self.diff_airflow_lbl.setText(airflow_summary_text(item))
+            ui_shell.set_result_card(self.diff_airflow_lbl, airflow_summary_text(item))
 
         ds = item.get("diffuser_selection") or {}
         if not recalculate:
@@ -7545,7 +7546,8 @@ class App(QMainWindow):
         self.diff_model_name.setText(
             f"P4 catalog selection: {total_quantity} diffuser(s) across "
             f"{len(results)} room(s)")
-        self.diff_metrics_lbl.setText(
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl,
             "<b>P4 allocation-based diffuser selection</b><br>"
             + "<br>".join(room_lines)
             + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
@@ -7577,7 +7579,7 @@ class App(QMainWindow):
         if hasattr(self, "diff_model_name"):
             self.diff_model_name.setText("P4 diffuser selection failed")
         if hasattr(self, "diff_metrics_lbl"):
-            self.diff_metrics_lbl.setText(message)
+            ui_shell.set_result_card(self.diff_metrics_lbl, message)
         if hasattr(self, "diff_apply_fallback_btn"):
             self.diff_apply_fallback_btn.setEnabled(False)
         self.status.setText(f"P4 diffuser calculation blocked for {sys_name}: {message}")
@@ -7598,10 +7600,11 @@ class App(QMainWindow):
             self.diff_model_name.setText(
                 f"Calculating diffusers for {self.diff_sys_combo.currentText()}…")
         if hasattr(self, "diff_metrics_lbl"):
-            self.diff_metrics_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_metrics_lbl,
                 "Candidate metrics are being recalculated for the active system.")
         if hasattr(self, "diff_rationale_lbl"):
-            self.diff_rationale_lbl.setText("")
+            ui_shell.set_diffuser_rationale(self.diff_rationale_lbl, {})
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
             if button is not None:
@@ -7897,7 +7900,8 @@ class App(QMainWindow):
         except ValueError as exc:
             item["return_diffuser_selection"] = {
                 "success": False, "error": str(exc), "cfm": return_cfm}
-            self.diff_return_result_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_return_result_lbl,
                 f"<b>Return diffuser:</b> No compliant selection — {exc}")
         else:
             return_data = {
@@ -7918,7 +7922,8 @@ class App(QMainWindow):
                 "<br><b>Review:</b> "
                 + "<br>".join(return_selection.warnings)
                 if return_selection.warnings else "")
-            self.diff_return_result_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_return_result_lbl,
                 f"<b>Return CCD:</b> {return_selection.quantity} × "
                 f'{return_selection.size_in}" — '
                 f"{return_selection.cfm_each:,.0f} CFM each, "
@@ -8083,7 +8088,8 @@ class App(QMainWindow):
                             retained_positions.append(
                                 (m_to_ft(x_m), m_to_ft(y_m)))
                 self.diff_model_name.setText("Saved diffuser layout needs review")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "<b>Saved diffuser coordinates were not replaced.</b><br>"
                     + "<br>".join(saved_layout_errors))
                 self.diff_apply_fallback_btn.setEnabled(False)
@@ -8332,7 +8338,8 @@ class App(QMainWindow):
                     f"{'Fallback Accepted' if preserve_acceptance else 'Fallback review'}: "
                     f"{layout.placed_quantity} × "
                     f"{fallback_selection.size_label} ({fallback_selection.model})")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     ui_shell.format_fallback_status(selection_data))
                 ui_shell.set_diffuser_rationale(
                     self.diff_rationale_lbl, fallback_selection.rationale)
@@ -8346,7 +8353,8 @@ class App(QMainWindow):
                 item.pop("vcd_selection", None)
                 self.diff_vcd_result_lbl.clear()
                 self.diff_model_name.setText("No feasible diffuser layout")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "<b>Placement failed:</b> " + "<br>".join(errors))
                 ui_shell.set_diffuser_rationale(
                     self.diff_rationale_lbl,
@@ -8463,7 +8471,8 @@ class App(QMainWindow):
             f"NC {sel.nc_estimated:.0f} dB"
             if sel.nc_estimated is not None else sel.nc_label
         )
-        self.diff_metrics_lbl.setText(
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl,
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
@@ -8701,7 +8710,8 @@ class App(QMainWindow):
         self.diff_model_name.setText(
             f"Fallback Accepted: {selection['qty']} × "
             f"{selection['size']} ({selection['model']})")
-        self.diff_metrics_lbl.setText(ui_shell.format_fallback_status(selection))
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl, ui_shell.format_fallback_status(selection))
         self._set_diffuser_canvas_data(
             max(float(selection.get("room_w_ft", 1) or 1), 1),
             max(float(selection.get("room_l_ft", 1) or 1), 1), points_ft,

@@ -90,10 +90,23 @@ except ImportError:
         fitz = None
 
 
+def set_result_card(label, text):
+    """Fill a bordered result card, collapsing it while there is nothing to show.
+
+    Empty placeholder cards read as blank panels and waste vertical space, so a
+    checked, whitespace-only or em-dash value hides the card entirely.
+    """
+    value = "" if text is None else str(text)
+    label.setText(value)
+    if hasattr(label, "setVisible"):
+        label.setVisible(bool(value.strip()) and value.strip() != "—")
+
+
 def set_diffuser_rationale(label, rationale):
     """Render the structured selection rationale in the diffuser result panel."""
     summary = rationale.get("summary") if isinstance(rationale, dict) else None
-    label.setText("Selection Rationale: " + str(summary or "—"))
+    set_result_card(
+        label, "Selection Rationale: " + str(summary) if summary else "")
 
 
 def format_t50_screening(adpi_ok, ratio_min, ratio_max, lower, upper):
@@ -2875,6 +2888,7 @@ def _build_diffuser_page(app):
         f"background:{C_CARD};border:1px solid {C_BORDER};"
         f"border-radius:6px;padding:8px;color:{C_TEXT};")
     rv.addWidget(app.diff_airflow_lbl)
+    app.diff_airflow_lbl.setVisible(False)
 
     app.diff_metrics_lbl = QLabel("")
     app.diff_metrics_lbl.setTextFormat(Qt.RichText)
@@ -2883,6 +2897,7 @@ def _build_diffuser_page(app):
         f"background:{C_CARD};border:1px solid {C_BORDER};"
         f"border-radius:6px;padding:10px;color:{C_TEXT};")
     rv.addWidget(app.diff_metrics_lbl)
+    app.diff_metrics_lbl.setVisible(False)
 
     app.diff_return_result_lbl = QLabel("")
     app.diff_return_result_lbl.setWordWrap(True)
@@ -2890,6 +2905,7 @@ def _build_diffuser_page(app):
         f"background:{C_CARD};border:1px solid {C_BORDER};"
         f"border-radius:6px;padding:8px;color:{C_TEXT};")
     rv.addWidget(app.diff_return_result_lbl)
+    app.diff_return_result_lbl.setVisible(False)
 
     app.diff_vcd_result_lbl = QLabel("")
     app.diff_vcd_result_lbl.setWordWrap(True)
@@ -2915,12 +2931,13 @@ def _build_diffuser_page(app):
     rv.addWidget(app.diff_access_door_result_lbl)
     app.diff_access_door_result_lbl.setVisible(SHOW_PHASE2_DUCT_OPTIONS)
 
-    app.diff_rationale_lbl = QLabel("Selection Rationale: —")
+    app.diff_rationale_lbl = QLabel("")
     app.diff_rationale_lbl.setWordWrap(True)
     app.diff_rationale_lbl.setStyleSheet(
         f"background:{C_CARD};border:1px solid {C_BORDER};"
         f"border-radius:6px;padding:8px 10px;color:{C_TEXT};")
     rv.addWidget(app.diff_rationale_lbl)
+    app.diff_rationale_lbl.setVisible(False)
 
     rv.addWidget(_label("FLOOR-PLAN LAYOUT (legacy throw-proxy coverage shown)", "section"))
     app.diff_canvas = DiffuserCanvas()
