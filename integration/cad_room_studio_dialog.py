@@ -58,7 +58,8 @@ class CADRoomStudioDialog(QDialog):
         self._project_room_committed = False
 
         root = QVBoxLayout(self)
-        self.stage_label = QLabel("1 / 3 — Import CAD and select one room")
+        self.stage_label = QLabel(
+            "1 / 3 — Import CAD, use Detect Rooms or Draw Room, then select a room")
         self.stage_label.setWordWrap(True)
         root.addWidget(self.stage_label)
         self.room_summary = QLabel("")
@@ -68,7 +69,7 @@ class CADRoomStudioDialog(QDialog):
         self.pages = QStackedWidget()
         root.addWidget(self.pages, 1)
 
-        self.cad_page = CADWorkspaceDialog(self)
+        self.cad_page = CADWorkspaceDialog(self, embedded=True)
         self.cad_page.setWindowFlags(Qt.Widget)
         self.pages.addWidget(self.cad_page)
         self.cad_page.accepted.connect(self._on_cad_accepted)
@@ -144,20 +145,23 @@ class CADRoomStudioDialog(QDialog):
             QMessageBox.warning(self, "CAD Room Studio",
                                 "Select exactly one room candidate to continue.")
             return
-        labels = [f"{candidate.name} | {candidate.candidate_id}" for candidate in candidates]
-        selected, ok = QInputDialog.getItem(
-            self, "Choose design room", "Select the room to design:", labels, 0, False)
-        if not ok:
-            self.reject()
-            return
-        candidate = candidates[labels.index(selected)]
+        if len(candidates) == 1:
+            candidate = candidates[0]
+        else:
+            labels = [f"{candidate.name} | {candidate.candidate_id}" for candidate in candidates]
+            selected, ok = QInputDialog.getItem(
+                self, "Choose design room", "Select the room to design:", labels, 0, False)
+            if not ok or selected not in labels:
+                self.cad_page.resume_capture()
+                return
+            candidate = candidates[labels.index(selected)]
 
         if candidate.interior_holes_m:
             QMessageBox.warning(
                 self, "Unsupported room topology",
                 "This designer path cannot yet preserve interior holes. "
                 "No canonical room or design was created.")
-            self.reject()
+            self.cad_page.resume_capture()
             return
 
         if candidate.ceiling_height_m is None:
@@ -166,7 +170,7 @@ class CADRoomStudioDialog(QDialog):
                 "Ceiling height (m). Enter a measured/project-specified value:",
                 0.0, 0.1, 100.0, 3)
             if not ok or height <= 0:
-                self.reject()
+                self.cad_page.resume_capture()
                 return
             candidate = replace(candidate, ceiling_height_m=float(height))
 
@@ -199,7 +203,8 @@ class CADRoomStudioDialog(QDialog):
             room_data = self._room_data(project_room, self.existing_room_data)
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Canonical room unavailable", str(exc))
-            self.reject()
+            self._rollback_uncommitted_room()
+            self.cad_page.resume_capture()
             return
 
         # Identity is now durable in the canonical service before the designer exists.

@@ -467,6 +467,7 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             evaluation_input_units=(("W", "in"), ("H", "in")),
             evaluation_outputs=(("Co", 0.42),),
             evaluation_output_units=(("Co", "(Co)"),),
+            evaluation_equations=((17, "Co=fcn(W,H,1)"),),
         ),
         geometry=FittingGeometry(
             inlet_width_in=18.0,

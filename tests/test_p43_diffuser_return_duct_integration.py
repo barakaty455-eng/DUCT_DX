@@ -223,20 +223,28 @@ def _options():
     )
 
 
-def test_default_owner_authorized_catalog_does_not_bypass_pending_record_gates():
+def test_approved_catalog_allows_pending_metadata_but_enforces_pressure_limit():
     from diffuser_selection.service import DiffuserSelectionService
 
     _service, ctx, _room_a, _room_b, allocs = _setup()
-    with pytest.raises(DuctNetworkIntegrationError) as caught:
+    result = _run_room_diffuser_selection_impl(
+        ctx, allocs[0], all_allocations=allocs,
+        room_required_airflow_cfm=380.0,
+        diffuser_service=DiffuserSelectionService(),
+        max_pressure_drop_inwg=0.5,
+    )
+    eligibility = result.diffuser_result.candidate["eligibility"]
+    assert eligibility["manufacturer_source_approval"] == "project_owner_approved_source"
+    assert eligibility["manufacturer_verification_status"] != "verified"
+    assert eligibility["calculation_completeness"] == "complete_for_request"
+    assert result.diffuser_result.pressure_drop_inwg <= 0.5
+    with pytest.raises(DuctNetworkIntegrationError, match="pressure"):
         _run_room_diffuser_selection_impl(
             ctx, allocs[0], all_allocations=allocs,
             room_required_airflow_cfm=380.0,
             diffuser_service=DiffuserSelectionService(),
-            max_pressure_drop_inwg=0.5,
+            max_pressure_drop_inwg=0.000001,
         )
-    message = str(caught.value)
-    assert "verification_status=" in message
-    assert "automatic_selection_approved is not explicitly true" in message
 
 
 def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networks():

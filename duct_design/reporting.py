@@ -59,7 +59,26 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         ]
         # The segment row owns the numeric aggregate. Keep fitting rows as
         # traceability-only details to prevent double-counting in report totals.
-        details.append(f"pressure_loss_included_in_segment_inwg={item.pressure_loss_inwg:.9g}")
+        details.extend((
+            f"K={item.k:.9g}",
+            f"reference_velocity_basis={item.reference_velocity.value}",
+            f"reference_velocity_fpm={item.reference_velocity_fpm:.9g}",
+            f"dynamic_pressure_inwg={item.dynamic_pressure_inwg:.9g}",
+            f"pressure_loss_pa={item.pressure_loss_pa:.9g}",
+            f"pressure_loss_included_in_segment_inwg={item.pressure_loss_inwg:.9g}",
+            f"source={item.coefficient_source.value}",
+            f"source_document={item.source_document or 'not recorded'}",
+            f"source_page={item.source_page or 'not recorded'}",
+            f"coefficient_definition={item.coefficient_definition or 'not recorded'}",
+            f"source_version={item.source_version or 'not recorded'}",
+            f"source_database_sha256={item.source_database_sha256 or 'not recorded'}",
+            f"evaluation_unit_system={item.evaluation_unit_system or 'not recorded'}",
+            f"evaluation_inputs={dict(item.evaluation_inputs)}",
+            f"evaluation_input_units={dict(item.evaluation_input_units)}",
+            f"evaluation_outputs={dict(item.evaluation_outputs)}",
+            f"evaluation_output_units={dict(item.evaluation_output_units)}",
+            f"evaluation_equations={dict(item.evaluation_equations)}",
+        ))
         rows.append(("Typed fitting", item.fitting_id, None, None,
                      None, None, "; ".join(details),
                      item.pressure_loss_standard_uncertainty_inwg))

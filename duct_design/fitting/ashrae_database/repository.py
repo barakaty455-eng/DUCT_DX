@@ -280,10 +280,12 @@ class AshraeFittingDatabase:
             if value is not None:
                 variables[str(item["Variable"])] = float(value)
         equations = self._all(
-            'SELECT "Order", Equation FROM Equation WHERE Key=? '
+            'SELECT EquationID, "Order", Equation FROM Equation WHERE Key=? '
             'AND Equation IS NOT NULL ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", EquationID', (key,)
         )
+        equation_trace: list[tuple[int, str]] = []
         for row in equations:
+            equation_trace.append((int(row["EquationID"]), str(row["Equation"]).strip()))
             equation = str(row["Equation"]).strip()
             if not equation or "=" not in equation:
                 raise AshraeEvaluationError(
@@ -349,6 +351,7 @@ class AshraeFittingDatabase:
             },
             unit_system="IP" if imperial else "SI",
             source_sha256=self.sha256,
+            equation_trace=tuple(equation_trace),
         )
 
     def _table_value(

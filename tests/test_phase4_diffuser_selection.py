@@ -81,6 +81,94 @@ def test_catalog_diagnostic_inherits_operating_point_source_provenance():
     }
 
 
+def test_approved_source_does_not_authorize_unknown_record_status():
+    from dataclasses import replace
+    from diffuser_selection.service import default_diffuser_registry
+
+    catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
+    point = dict(catalog.records[0], verification_status="unknown")
+    result = DiffuserSelectionService(DiffuserCatalogRegistry((
+        replace(catalog, records=(point,)),
+    ))).select(DiffuserSelectionRequest(
+        "R1", "AHU", point["airflow_cfm"], 5000,
+        catalog_id=catalog.catalog_id, family=point["family"],
+        allow_additional_diffusers=False,
+    ))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("verification_status" in reason for reason in result.rejection_reasons)
+
+
+def test_published_round_airflow_is_retained_with_continuity_warning():
+    from dataclasses import replace
+    from diffuser_selection.service import default_diffuser_registry
+
+    catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
+    point = next(p for p in catalog.records if p["family"] == "round_ccd_supply"
+                 and p["neck_size"] == "12 in" and p["neck_velocity_fpm"] == 300)
+    result = DiffuserSelectionService(DiffuserCatalogRegistry((
+        replace(catalog, records=(point,)),
+    ))).select(DiffuserSelectionRequest(
+        "R1", "AHU", 225, 500, catalog_id=catalog.catalog_id,
+        family="round_ccd_supply", max_pressure_drop_inwg=0.5,
+        allow_additional_diffusers=False,
+    ))
+    assert result.selected
+    assert result.airflow_per_diffuser_cfm == 225
+    assert any("printed airflow is retained" in warning for warning in result.warnings)
+    assert result.candidate["eligibility"]["diagnostic_decisions"][0]["decision"] == "warn"
+
+
+def test_flagged_pressure_is_not_used_for_preference_or_reported_as_valid():
+    from dataclasses import replace
+    from diffuser_selection.service import default_diffuser_registry
+
+    catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
+    point = next(p for p in catalog.records if any(
+        d["parameter_name"] == "Pt" for d in p["engineering_diagnostics"]
+    ))
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((
+        replace(catalog, records=(point,)),
+    )))
+    request = DiffuserSelectionRequest(
+        "R1", "AHU", point["airflow_cfm"], 10000, catalog_id=catalog.catalog_id,
+        family=point["family"], max_pressure_drop_inwg=0.5,
+        pressure_limit_mode="preference", allow_additional_diffusers=False,
+    )
+    result = service.select(request)
+    assert result.selected
+    assert result.pressure_drop_inwg is None
+    assert result.candidate["pressure_assessment"]["comparable"] is False
+    assert service.select(replace(request, pressure_limit_mode="hard_limit")).status is (
+        DiffuserSelectionStatus.NO_CANDIDATE
+    )
+
+
+def test_catalog_pressure_labels_do_not_mix_static_total_and_generic_loss():
+    from dataclasses import replace
+
+    from diffuser_selection.service import default_diffuser_registry
+
+    catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
+    generic = next(p for p in catalog.records if p["family"] == "square_scd3")
+    static = next(p for p in catalog.records if p["family"] == "square_scd1_scd2_return")
+    assert generic["pressure_loss_inwg"] is not None
+    assert generic["total_pressure_inwg"] is None
+    assert static["static_pressure_inwg"] > 0
+    assert static["total_pressure_inwg"] is None
+    assert static["source_pressure_value"] < 0
+    assert static["static_pressure_basis_verified"]
+    result = DiffuserSelectionService(DiffuserCatalogRegistry((
+        replace(catalog, records=(static,)),
+    ))).select(DiffuserSelectionRequest(
+        "R1", "AHU", static["airflow_cfm"], 5000, diffuser_type="return",
+        catalog_id=catalog.catalog_id, pressure_basis="static",
+        max_pressure_drop_inwg=1, allow_additional_diffusers=False,
+    ))
+    assert result.selected
+    assert result.pressure_drop_inwg == pytest.approx(static["static_pressure_inwg"])
+    assert result.provenance["pressure_value_basis"] == "static"
+
+
 def test_owner_override_requires_exact_record_identity_and_preserves_metadata():
     from dataclasses import replace
     from diffuser_selection.service import (
@@ -627,8 +715,70 @@ def test_round_ccd_records_are_linked_and_retain_engineering_gates():
         equipment_airflow_cfm=995, catalog_id="al_andalosia_air_outlets_2026",
         family="round_ccd_supply",
     ))
-    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert any("verification_status" in reason for reason in result.rejection_reasons)
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.candidate["eligibility"]["manufacturer_source_approval"] == "project_owner_approved_source"
+    assert result.candidate["verification_status"] != "verified"
+    assert result.nc_numeric is None
+    assert result.throw_max_ft is None
+    constrained = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=225,
+        equipment_airflow_cfm=995, catalog_id="al_andalosia_air_outlets_2026",
+        family="round_ccd_supply", max_nc=0,
+    ))
+    assert constrained.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("NC" in reason for reason in constrained.rejection_reasons)
+
+
+def test_published_nc_upper_bound_is_conservative_and_never_an_exact_rating():
+    from dataclasses import replace
+    from diffuser_selection.service import default_diffuser_registry
+
+    catalog = default_diffuser_registry().get("al_andalosia_air_outlets_2026")
+    point = next(p for p in catalog.records if p["family"] == "round_ccd_supply"
+                 and p["nc_upper_bound"] == 20 and not p["engineering_diagnostics"])
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((
+        replace(catalog, records=(point,)),
+    )))
+    request = DiffuserSelectionRequest(
+        "R1", "AHU", point["airflow_cfm"], 5000, catalog_id=catalog.catalog_id,
+        max_nc=20, allow_additional_diffusers=False,
+    )
+    accepted = service.select(request)
+    assert accepted.selected
+    assert accepted.nc_numeric is None
+    assert accepted.candidate["nc_upper_bound"] == 20
+    assert not service.select(replace(request, max_nc=19)).selected
+    assert not any(p["nc_basis_verified"] for p in catalog.records
+                   if p["family"] == "square_scd3")
+
+
+def test_nc_interpolation_requires_compatible_source_bases():
+    common = {
+        "model_id": "NC-TEST", "family": "supply", "neck_size": "10 in",
+        "total_pressure_inwg": 0.1, "pressure_basis": "total",
+        "family_engine_approved": True, "automatic_selection_approved": True,
+        "verification_status": "verified", "nc_basis_verified": True,
+    }
+    low = {**common, "airflow_cfm": 300, "nc_upper_bound": 20,
+           "nc_source_basis": "10dB_room_attenuation"}
+    high = {**common, "airflow_cfm": 500, "nc_numeric": 25,
+            "nc_source_basis": "manufacturer_catalog_NC_label"}
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="nc-test", manufacturer="Test", version="1", records=(low, high),
+    ),)))
+    request = DiffuserSelectionRequest(
+        "R1", "AHU", 400, 1000, catalog_id="nc-test", max_nc=30,
+        allow_additional_diffusers=False,
+    )
+    assert not service.select(request).selected
+    compatible = {**high, "nc_source_basis": low["nc_source_basis"]}
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="nc-test", manufacturer="Test", version="1", records=(low, compatible),
+    ),)))
+    result = service.select(request)
+    assert result.selected
+    assert result.nc_numeric is None
+    assert result.candidate["nc_upper_bound"] == 25
 
 
 @pytest.mark.parametrize("endpoint, approval_fields, expected", [

@@ -6,11 +6,11 @@
 
 | Family | Records | Review state | Automatic selection |
 |---|---:|---|---|
-| SCD1/SCD2 supply | 252 | Owner source-value reviewed; supplier confirmation pending | Disabled |
-| SCD1/SCD2 return | 168 | Owner source-value reviewed; supplier confirmation pending | Disabled |
-| SCD3 (one/two/three-way) | 120 | Owner source-value reviewed; supplier confirmation pending | Disabled |
-| Round CCD supply | 90 | Source page 8 / printed page 6 visually reconciled; pending review | Disabled |
-| **Total** | **630** | | **Disabled** |
+| SCD1/SCD2 supply | 252 | Owner source-value reviewed; supplier confirmation pending | Request-specific |
+| SCD1/SCD2 return | 168 | Owner source-value reviewed; supplier confirmation pending | Request-specific |
+| SCD3 (one/two/three-way) | 120 | Owner source-value reviewed; supplier confirmation pending | Request-specific |
+| Round CCD supply | 90 | Source page 8 / printed page 6 visually reconciled; pending review | Request-specific |
+| **Total** | **630** | Supplied source approved by the technical office | **Engineering gates apply** |
 
 The 540 Square rows remain the user's reviewed source data. The checks below are non-destructive integrity and source-page checks; they do not silently rewrite the source transcription.
 

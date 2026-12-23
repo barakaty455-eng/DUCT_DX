@@ -1,5 +1,42 @@
 # Diffuser catalog data audit
 
+## Approved supplied Al-Andalosia source
+
+The technical office approves the supplied 2026 manufacturer catalog for
+catalog-based selection. The exact revision and authorization remain recorded
+in `catalog/manufacturers/al_andalosia/2026/manifest.json`. This approval
+does not claim supplier verification of individual transcriptions, certify
+installation suitability, or change source values. The legacy reproduction
+discussion below describes the older comparison tables.
+
+The runtime distinguishes source approval, record eligibility, requested-field
+applicability and calculation completeness. Pending transcription labels remain
+visible. Unknown record statuses and identity mismatches cannot inherit the
+approved revision's authorization. A published NC upper bound such as
+`<20` can satisfy a catalog screening limit of 20 or greater without being
+reported as an exact NC. Sound power in dB(A) is never converted to NC.
+
+Pressure is retained in its published basis. A generic pressure-loss column
+does not establish total pressure. The Round CCD column explicitly says
+“Total pressure drop” and is mapped to total pressure. Signed return static
+pressure is converted to its magnitude only where the source declares the
+negative-gauge convention. The signed source value remains available.
+
+### Diagnostic decisions
+
+| Source diagnostic | Runtime treatment |
+| --- | --- |
+| Round CCD printed airflow versus unpublished An × Vn estimate | Retain the printed airflow with a warning. Never use the estimate as a replacement. |
+| Printed Pt anomaly | Block a hard total-pressure requirement. Withhold the flagged value from preference ranking and calculation output when no hard limit is requested. |
+| Non-numeric AK | Preserve the source cell. Do not use a synthetic AK value. |
+| Ambiguous Throw label | Preserve the label. Do not use a guessed correction or unsupported throw basis. |
+| Sound-power transposition hypothesis | Preserve the printed sound power and warning. Do not convert it to NC. |
+
+Other unknown diagnostics fail closed. Required NC and throw criteria must
+have an applicable published basis. Interpolation requires compatible bases
+and valid endpoints. Catalog screening remains preliminary and cannot establish
+room comfort, ADPI, installation compliance or final engineering approval.
+
 ## Scope and source files
 
 This audit is based on publicly accessible Al-Andalosia catalogue reproductions, not a PDF supplied by the user and not a controlled current manufacturer PDF. Printed page labels differ by one between available copies. The [Square catalogue reproduction](https://id.scribd.com/document/407008815/Diffuser) and [separate 01 Square reproduction](https://www.scribd.com/document/1039144801/01-square) are user-uploaded sources and are treated as Evidence B, not manufacturer approval. The official [Square PDF URL](https://al-andalosia.com/wp-content/uploads/catalog/1-Square-Ceiling-Diffuser.pdf) currently resolves to an interactive website response in the research browser rather than retrievable PDF bytes.
@@ -12,7 +49,7 @@ The module is an audit/normalization layer; it does not claim that the current c
 
 The exact Al-Andalosia 2026 revision `2026-12-21-uploaded-datasheet-bundle` is enabled for automatic-selection workflows by explicit project-owner authorization recorded in its manifest. This revision-level authorization supersedes the historical per-family and per-row release flags for this exact catalog identity; it does not rewrite `verification_status`, `automatic_selection_approved`, or `family_engine_approved`, and it does not claim manufacturer verification.
 
-Automatic selection remains engineering-gated. Each candidate must have finite positive airflow and a compatible same-model operating curve. A requested hard pressure limit requires the matching pressure basis and a valid comparable value; a requested NC limit requires numeric NC and `nc_basis_verified=True`; a requested throw requirement requires numeric throw and `throw_basis_verified=True`. Interpolation is restricted to in-range adjacent endpoints with matching pressure/airflow bases, and both endpoints are checked. Diagnostics block when they affect a required field or operation; unrelated diagnostics remain visible as warnings. Missing required values, invalid numeric values, incompatible pressure/airflow bases, unresolved AK conflicts when AK is consumed, and missing directional airflow for applicable 3SCD/4SCD patterns remain blocking conditions. A catalog ID alone cannot bypass these checks.
+Automatic selection remains engineering-gated. Each candidate must have finite positive airflow and a compatible same-model operating curve. A requested hard pressure limit requires the matching pressure basis and a valid comparable value; a requested NC limit requires a numeric NC or conservative published upper bound with a documented NC basis; a requested throw requirement requires numeric throw and `throw_basis_verified=True`. Interpolation is restricted to in-range adjacent endpoints with matching pressure/airflow bases, and both endpoints are checked. Diagnostics block when they affect a required field or operation; unrelated diagnostics remain visible as warnings. Missing required values, invalid numeric values, incompatible pressure/airflow bases, unresolved AK conflicts when AK is consumed, and missing directional airflow for applicable 3SCD/4SCD patterns remain blocking conditions. A catalog ID alone cannot bypass these checks.
 
 The default catalog is therefore available to the automatic selector, but not every operating point is valid for every request. Selection results must preserve the original row review labels and source provenance. Test-only fixtures remain isolated under `tests/` and must never be used by application code.
 

@@ -679,7 +679,7 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
         dynamic_pressure_inwg=dynamic_pa / PA_PER_IN_WG,
         pressure_loss_pa=pressure_pa,
         pressure_loss_inwg=pressure_pa / PA_PER_IN_WG,
-        coefficient_source=fitting.coefficient.source,
+        coefficient_source=CoefficientSource(fitting.coefficient.source),
         source_reference=fitting.coefficient.source_reference,
         status=status,
         applicability_status=applicability.status,
@@ -689,6 +689,15 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
         pressure_loss_standard_uncertainty_inwg=pressure_uncertainty,
         uncertainty_status=uncertainty_status,
         uncertainty_reasons=uncertainty_reasons,
+        source_version=fitting.coefficient.source_version,
+        source_database_sha256=fitting.coefficient.source_database_sha256,
+        coefficient_definition=fitting.coefficient.coefficient_definition,
+        evaluation_unit_system=fitting.coefficient.evaluation_unit_system,
+        evaluation_inputs=fitting.coefficient.evaluation_inputs,
+        evaluation_input_units=fitting.coefficient.evaluation_input_units,
+        evaluation_outputs=fitting.coefficient.evaluation_outputs,
+        evaluation_output_units=fitting.coefficient.evaluation_output_units,
+        evaluation_equations=fitting.coefficient.evaluation_equations,
     )
 
 

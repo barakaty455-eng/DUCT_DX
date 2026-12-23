@@ -50,6 +50,8 @@ def coefficient_from_evaluation(
     return FittingCoefficient(
         coefficient_id=f"ASHRAE-{evaluation.fitting.key}-{variable}",
         fitting_type=fitting_type, k=value, reference_velocity=reference_velocity,
+        # The source is traceable, but its applicability to the installed
+        # fitting remains provisional until independently established.
         source=CoefficientSource.CATALOG_REFERENCE,
         source_reference=f"ASHRAE Duct Fitting Database v{evaluation.source_version}, {evaluation.fitting.key}, output {variable}",
         validity=CoefficientValidity.PROVISIONAL,
@@ -70,6 +72,7 @@ def coefficient_from_evaluation(
         evaluation_output_units=tuple(sorted(
             (str(name), unit) for name, unit in evaluation.units.items()
         )),
+        evaluation_equations=evaluation.equation_trace,
     )
 
 

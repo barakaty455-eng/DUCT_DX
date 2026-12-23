@@ -25,6 +25,12 @@ from .pressure_policy import (
     assess_pressure,
 )
 
+_PENDING_REVIEW_STATUSES = {
+    "transcribed_pending_review", "visually_transcribed_pending_supplier_confirmation",
+    "mixed_pending",
+}
+_VERIFIED_STATUSES = {"verified", "supplier_verified"}
+
 
 @dataclass(frozen=True)
 class OperatingPointEligibility:
@@ -41,6 +47,10 @@ class OperatingPointEligibility:
     product_constraints: tuple[str, ...]
     authorization_context: Mapping[str, Any]
     diagnostic_decisions: tuple[Mapping[str, Any], ...]
+    manufacturer_source_approval: str
+    catalog_record_eligibility: str
+    engineering_applicability: str
+    calculation_completeness: str
 
 
 @dataclass(frozen=True)
@@ -158,6 +168,10 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
         )
         sound = point.get("sound_value")
         nc_numeric = _number(sound) if point.get("sound_metric") == "NC" else None
+        nc_bound = (
+            re.fullmatch(r"\s*<\s*(\d+(?:\.\d+)?)\s*", str(sound))
+            if point.get("sound_metric") == "NC" else None
+        )
         source = point.get("source") or {}
         records.append({
             # Canonical catalog identity is copied from the validated dataset
@@ -189,17 +203,51 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "pressure_basis": point.get("pressure_basis"),
             "airflow_cfm": airflow_cfm,
             "airflow_basis": point.get("airflow_basis"),
+            # A generic pressure-loss column is not automatically total
+            # pressure. The round table explicitly labels total pressure drop.
             "total_pressure_inwg": pressure_inwg
-                if point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
-                else None,
+                if point.get("pressure_basis") == "total_pressure" or (
+                    point.get("pressure_basis") == "pressure_loss"
+                    and "total pressure drop" in " ".join(
+                        str(key).casefold() for key in (point.get("raw_values") or {})
+                    )
+                ) else None,
+            "pressure_loss_inwg": pressure_inwg
+                if point.get("pressure_basis") == "pressure_loss" else None,
+            "static_pressure_inwg": (
+                abs(pressure_inwg) if pressure_inwg is not None
+                and point.get("pressure_basis") == "static_pressure"
+                and (pressure_inwg >= 0 or
+                     point.get("pressure_sign_convention") == "negative_gauge_magnitude")
+                else None
+            ),
+            "static_pressure_basis_verified": (
+                point.get("pressure_basis") == "static_pressure"
+                and pressure_inwg is not None
+                and (pressure_inwg >= 0 or
+                     point.get("pressure_sign_convention") == "negative_gauge_magnitude")
+            ),
+            "source_pressure_value": pressure,
+            "source_pressure_unit": pressure_unit,
+            "source_pressure_sign_convention": point.get("pressure_sign_convention"),
             "nc_numeric": nc_numeric,
+            "nc_upper_bound": float(nc_bound.group(1)) if nc_bound else None,
+            "nc_source_basis": point.get("sound_basis"),
             "nc_label": str(sound) if sound is not None else None,
             "throw_max_ft": None,
             "throw_label": point.get("throw_label"),
             "verification_status": point.get("verification_status"),
             "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
             "family_engine_approved": point.get("family_engine_approved") is True,
-            "nc_basis_verified": False,
+            # This identifies a published NC label for catalog screening.
+            # It does not establish a project-specific acoustic test result.
+            "nc_basis_verified": (
+                point.get("sound_metric") == "NC"
+                and point.get("sound_basis") in {
+                    "manufacturer_catalog_NC_label", "10dB_room_attenuation",
+                }
+                and (nc_numeric is not None or nc_bound is not None)
+            ),
             "throw_basis_verified": False,
             "catalog_ak_raw_ft2": _number(point.get("ak_value")),
             "calculator_ak_ft2": None,
@@ -279,6 +327,8 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
 
 
 def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -289,6 +339,14 @@ def _number(value: Any) -> float | None:
 def _neck_number(value: Any) -> float | None:
     match = re.search(r"\d+(?:\.\d+)?", str(value or ""))
     return float(match.group()) if match else None
+
+
+def _nc_screening_value(record: Mapping[str, Any]) -> float | None:
+    """Return an exact NC or a conservative published upper bound."""
+    value = _number(record.get("nc_numeric"))
+    if value is None:
+        value = _number(record.get("nc_upper_bound"))
+    return value if value is not None and value >= 0 else None
 
 
 def evaluate_operating_point_eligibility(
@@ -310,13 +368,16 @@ def evaluate_operating_point_eligibility(
     if record.get("family_engine_approved") is not True and not owner_override:
         issues.append("family_engine_approved is not explicitly true")
     verification_status = str(record.get("verification_status") or "").strip().casefold()
-    if verification_status not in {"verified", "supplier_verified"} and not owner_override:
+    if verification_status not in _VERIFIED_STATUSES and not (
+        owner_override and verification_status in _PENDING_REVIEW_STATUSES
+    ):
         issues.append(
-            f"verification_status={verification_status or 'missing'!r} is not verified for automatic selection"
+            f"verification_status={verification_status or 'missing'!r} is not authorized for automatic selection"
         )
     record_selection_approved = record.get("automatic_selection_approved") is True
     if not record_selection_approved and not owner_override:
         issues.append("automatic_selection_approved is not explicitly true")
+    engineering_start = len(issues)
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
@@ -336,9 +397,9 @@ def evaluate_operating_point_eligibility(
             and record.get("static_pressure_basis_verified") is not True):
         issues.append("catalog static pressure measurement basis is not verified")
     if request.max_nc is not None:
-        nc = _number(record.get("nc_numeric"))
+        nc = _nc_screening_value(record)
         if nc is None:
-            issues.append("a numeric NC value is required by the requested NC limit")
+            issues.append("a numeric NC value or published NC upper bound is required by the requested NC limit")
         if record.get("nc_basis_verified") is not True:
             issues.append("the catalog NC basis is not verified for automatic filtering")
     if request.required_throw_ft is not None:
@@ -373,8 +434,20 @@ def evaluate_operating_point_eligibility(
         parameter = str(diagnostic.get("parameter_name") or "").strip().casefold()
         mapping = field_operations.get(parameter)
         field, operation = mapping if mapping is not None else (None, None)
-        required_operation = (
+        # The published Round CCD airflow is retained when the diagnostic
+        # merely compares it with an unpublished An × Vn estimate. The
+        # estimate is never substituted for the printed selection value.
+        printed_airflow_comparison = (
             operation == "airflow"
+            and owner_override
+            and record.get("family") == "round_ccd_supply"
+            and diagnostic.get("anomaly_classification") == "PUBLISHER_PRINTING_TYPO"
+            and diagnostic.get("derivation_method") == "Continuity diagnostic using neck area and velocity"
+            and diagnostic.get("is_published_by_manufacturer") is False
+            and record.get("source_row_id") is not None
+        )
+        required_operation = (
+            (operation == "airflow" and not printed_airflow_comparison)
             or (operation == "pressure" and pressure_required and field == requested_pressure_field)
             or (operation == "nc" and request.max_nc is not None)
             or (operation == "throw" and request.required_throw_ft is not None)
@@ -395,6 +468,9 @@ def evaluate_operating_point_eligibility(
             severity = "error"
         else:
             warning = (
+                "Published airflow differs from an unpublished continuity estimate; "
+                "the printed airflow is retained and the estimate is not used."
+                if printed_airflow_comparison else
                 f"Engineering diagnostic {diagnostic.get('anomaly_classification', 'unspecified')} "
                 f"affects unrequested {operation}; retained as a warning."
             )
@@ -438,15 +514,23 @@ def evaluate_operating_point_eligibility(
     if pressure_required:
         required.append(requested_pressure_field)
     if request.max_nc is not None:
-        required.append("nc_numeric")
+        required.append("nc_numeric" if record.get("nc_numeric") is not None else "nc_upper_bound")
     if request.required_throw_ft is not None:
         required.append("throw_max_ft")
     missing = tuple(field for field in required if record.get(field) is None)
     invalid = tuple(
         field for field in required
-        if record.get(field) is not None and _number(record.get(field)) is None
+        if record.get(field) is not None and (
+            _number(record.get(field)) is None or _number(record.get(field)) < 0
+            or (field in {"airflow_cfm", "throw_max_ft"} and _number(record.get(field)) == 0)
+        )
     )
-    warnings = tuple(
+    for field in invalid:
+        issues.append(f"required catalog field {field} is invalid")
+    warnings = (
+        (f"Approved catalog source; record verification remains {verification_status}.",)
+        if owner_override and verification_status in _PENDING_REVIEW_STATUSES else ()
+    ) + tuple(
         f"Optional {field} is unavailable for this request."
         for field, request_required in (
             ("nc_numeric", request.max_nc is not None),
@@ -480,6 +564,18 @@ def evaluate_operating_point_eligibility(
             "revision": authorization.revision if authorization else None,
         },
         diagnostic_decisions=tuple(diagnostic_decisions),
+        manufacturer_source_approval=(
+            "project_owner_approved_source" if owner_override else "not_established"
+        ),
+        catalog_record_eligibility="eligible" if engineering_start == 0 else "ineligible",
+        engineering_applicability=(
+            "satisfied_for_requested_fields" if len(issues) == engineering_start else "blocked"
+        ),
+        calculation_completeness=(
+            "incomplete" if missing or invalid else
+            "invalid_for_request" if any(d.get("decision") == "block" for d in diagnostic_decisions)
+            else "complete_for_request"
+        ),
     )
 
 
@@ -552,15 +648,20 @@ def _operating_point_at_flow(
             )
             point["authorization_revision"] = low.get("authorization_revision")
             point["authorization_source"] = low.get("authorization_source")
+            low_status = str(low.get("verification_status") or "").strip().casefold()
+            high_status = str(high.get("verification_status") or "").strip().casefold()
             point["verification_status"] = (
-                "verified"
-                if str(low.get("verification_status") or "").strip().casefold() == "verified"
-                and str(high.get("verification_status") or "").strip().casefold() == "verified"
-                else "unverified"
+                low_status if low_status == high_status else
+                "mixed_pending" if (
+                    low_status in _VERIFIED_STATUSES | _PENDING_REVIEW_STATUSES
+                    and high_status in _VERIFIED_STATUSES | _PENDING_REVIEW_STATUSES
+                    and (low_status in _PENDING_REVIEW_STATUSES or high_status in _PENDING_REVIEW_STATUSES)
+                ) else "unverified"
             )
             point["nc_basis_verified"] = (
                 low.get("nc_basis_verified") is True
                 and high.get("nc_basis_verified") is True
+                and low.get("nc_source_basis") == high.get("nc_source_basis")
             )
             point["throw_basis_verified"] = (
                 low.get("throw_basis_verified") is True
@@ -575,6 +676,13 @@ def _operating_point_at_flow(
             point["nc_numeric"] = (
                 max(low_nc, high_nc)
                 if low_nc is not None and high_nc is not None else None
+            )
+            low_bound = _nc_screening_value(low)
+            high_bound = _nc_screening_value(high)
+            point["nc_upper_bound"] = (
+                max(low_bound, high_bound)
+                if point["nc_numeric"] is None and low_bound is not None and high_bound is not None
+                else None
             )
             point["nc_label"] = high.get("nc_label", low.get("nc_label"))
             point["nc_interpolation_policy"] = "maximum_verified_bracket_endpoint"
@@ -723,12 +831,13 @@ class DiffuserSelectionService:
                     # checking it prevents a missing/incorrect bracket list from
                     # accidentally inheriting approval from one endpoint.
                     quality_records = (record, *source_points)
-                    quality_issues = tuple(dict.fromkeys(
-                        issue
-                        for quality_record in quality_records
-                        for issue in _operating_point_quality_issues(
+                    decisions = tuple(
+                        evaluate_operating_point_eligibility(
                             quality_record, request, catalog.authorization
-                        )
+                        ) for quality_record in quality_records
+                    )
+                    quality_issues = tuple(dict.fromkeys(
+                        issue for decision in decisions for issue in decision.reasons
                     ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
@@ -737,6 +846,17 @@ class DiffuserSelectionService:
                             + "; ".join(dict.fromkeys(quality_issues))
                         )
                         continue
+                    # An unrequested diagnostic may be non-blocking for the
+                    # record while making its affected value unusable for
+                    # scoring or downstream calculations.
+                    record = dict(record)
+                    for decision in decisions:
+                        for diagnostic in decision.diagnostic_decisions:
+                            if (diagnostic.get("decision") == "warn"
+                                    and diagnostic.get("affected_operation") != "airflow"):
+                                for field in diagnostic.get("affected_fields", ()):
+                                    if field in record:
+                                        record[field] = None
                     pressure_assessment = assess_pressure(
                         record,
                         basis=request.pressure_basis,
@@ -749,12 +869,20 @@ class DiffuserSelectionService:
                             f"{per_diffuser:g} CFM: {pressure_assessment.rejection_reason}"
                         )
                         continue
-                    nc = _number(record.get("nc_numeric"))
+                    nc = _nc_screening_value(record) if record.get("nc_basis_verified") is True else None
                     throw_max = _number(record.get("throw_max_ft"))
                     if request.max_nc is not None and (nc is None or nc > request.max_nc):
+                        quality_rejections.add(
+                            f"{record.get('model_id')} at {per_diffuser:g} CFM: "
+                            f"NC {nc!s} does not satisfy maximum {request.max_nc:g}"
+                        )
                         continue
                     if request.required_throw_ft is not None and (
                             throw_max is None or throw_max < request.required_throw_ft):
+                        quality_rejections.add(
+                            f"{record.get('model_id')} at {per_diffuser:g} CFM: "
+                            f"throw {throw_max!s} does not satisfy minimum {request.required_throw_ft:g} ft"
+                        )
                         continue
                     neck = _neck_number(record.get("neck_size"))
                     score = (
@@ -780,8 +908,8 @@ class DiffuserSelectionService:
                     candidates.append((score, catalog, record, quantity, catalog_capacity))
                     break
         if not candidates:
-            rejected.extend(sorted(quality_rejections)[:8])
-            rejected.extend(sorted(pressure_rejections)[:8])
+            rejected.extend(sorted(quality_rejections))
+            rejected.extend(sorted(pressure_rejections))
             if outside_curve:
                 rejected.append(
                     "requested per-diffuser airflow is outside the available catalog curve; "
@@ -876,7 +1004,10 @@ class DiffuserSelectionService:
             "curve_bracket_cfm": record.get("curve_bracket_cfm"),
             "interpolation_fraction": record.get("interpolation_fraction"),
             "interpolation_endpoints": record.get("interpolation_endpoints"),
-            "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
+            "pressure_drop_inwg": _number(record.get(
+                "total_pressure_inwg" if request.pressure_basis == "total"
+                else "static_pressure_inwg"
+            )),
             "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
             "nc_numeric": _number(record.get("nc_numeric")),
@@ -891,13 +1022,21 @@ class DiffuserSelectionService:
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
             catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
-            pressure_drop_inwg=_number(record.get("total_pressure_inwg")),
+            pressure_drop_inwg=_number(record.get(
+                "total_pressure_inwg" if request.pressure_basis == "total"
+                else "static_pressure_inwg"
+            )),
             nc_numeric=_number(record.get("nc_numeric")),
             warnings=(
                 tuple(self._warnings(record))
+                + eligibility.warnings
                 + (("Performance values linearly interpolated between catalog airflow points; estimate only.",)
                    if record.get("curve_bracket_cfm") else ())
-                + (("NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated.",)
+                + ((
+                    "NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated."
+                    if record.get("verification_status") in _VERIFIED_STATUSES else
+                    "NC screening uses the conservative catalog bracket value; it is not linearly interpolated."
+                ,)
                    if record.get("nc_interpolation_policy")
                    == "maximum_verified_bracket_endpoint" else ())
                 + ((str(record["pressure_assessment"]["warning"]),)
@@ -909,8 +1048,11 @@ class DiffuserSelectionService:
                 "source_sha256": catalog.source_sha256,
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
-                "pressure_value_basis": "total",
-                "pressure_source_field": "total_pressure_inwg",
+                "pressure_value_basis": request.pressure_basis,
+                "pressure_source_field": (
+                    "total_pressure_inwg" if request.pressure_basis == "total"
+                    else "static_pressure_inwg"
+                ),
                 "pressure_constraint_basis": request.pressure_basis,
                 "pressure_limit_mode": pressure_mode,
             },
@@ -921,6 +1063,10 @@ class DiffuserSelectionService:
                     "reasons": eligibility.reasons,
                     "warnings": eligibility.warnings,
                     "manufacturer_verification_status": eligibility.manufacturer_verification_status,
+                    "manufacturer_source_approval": eligibility.manufacturer_source_approval,
+                    "catalog_record_eligibility": eligibility.catalog_record_eligibility,
+                    "engineering_applicability": eligibility.engineering_applicability,
+                    "calculation_completeness": eligibility.calculation_completeness,
                     "record_selection_approval": eligibility.record_selection_approval,
                     "required_fields": eligibility.required_fields,
                     "missing_fields": eligibility.missing_fields,
