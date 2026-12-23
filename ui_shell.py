@@ -20,6 +20,7 @@ import logging
 from html import escape
 from pathlib import Path
 
+import ui_theme
 from app_meta import version_label
 from hvac_icons import icons
 from symbols.qt_render import draw_return_symbol, draw_supply_symbol
@@ -294,110 +295,17 @@ def diffuser_orientation_summary(orientations):
 
 
 # ═══════════════════════════════════════════════════════════════
-#  THEME
+#  THEME  (single source of truth: ui_theme)
 # ═══════════════════════════════════════════════════════════════
-C_BG, C_BG2, C_CARD, C_BORDER = "#0B1220", "#111827", "#172033", "#26344D"
-C_PRIMARY, C_OK, C_WARN, C_DANGER = "#2563EB", "#10B981", "#F59E0B", "#EF4444"
-C_TEXT, C_MUTED = "#E5E7EB", "#94A3B8"
+# Colour tokens are re-exported from ui_theme so every module that already
+# reads ``ui_shell.C_*`` keeps working while the palette lives in one place.
+C_BG, C_BG2, C_CARD, C_BORDER = ui_theme.BG, ui_theme.BG_SOFT, ui_theme.SURFACE, ui_theme.BORDER
+C_PRIMARY, C_OK, C_WARN, C_DANGER = (
+    ui_theme.BRAND, ui_theme.SUCCESS, ui_theme.WARNING, ui_theme.DANGER)
+C_TEXT, C_MUTED = ui_theme.TEXT, ui_theme.MUTED
 
-THEME = f"""
-* {{ font-family: "Inter","Noto Sans","DejaVu Sans","Segoe UI",sans-serif; }}
-QWidget {{ background:{C_BG2}; color:{C_TEXT}; font-size:12px; }}
-QMainWindow, QStackedWidget, QSplitter {{ background:{C_BG}; }}
-QLabel {{ background:transparent; }}
-QWidget#plain {{ background:transparent; }}
-QWidget#page {{ background:{C_BG}; }}
-QToolTip {{ background:{C_CARD}; color:{C_TEXT}; border:1px solid {C_BORDER}; padding:4px; }}
-
-QFrame#header {{ background:{C_BG}; border-bottom:1px solid {C_BORDER}; }}
-QFrame#header QLabel {{ background:transparent; }}
-QToolButton#sidebarToggle {{ background:transparent; color:{C_TEXT}; border:1px solid transparent; border-radius:7px; padding:5px; }}
-QToolButton#sidebarToggle:hover {{ background:{C_CARD}; border:1px solid {C_BORDER}; }}
-QToolButton#sidebarToggle:pressed, QToolButton#sidebarToggle:checked {{ background:{C_CARD}; }}
-QLabel#appTitle {{ font-size:20px; font-weight:700; color:#60A5FA; }}
-QLabel#appSub {{ color:{C_MUTED}; font-size:11px; }}
-QLabel#pageTitle {{ font-size:18px; font-weight:700; color:{C_TEXT}; background:transparent; }}
-QLabel#pageSub {{ color:{C_MUTED}; font-size:12px; background:transparent; }}
-QLabel#muted {{ color:{C_MUTED}; background:transparent; }}
-QLabel#section {{ color:#93C5FD; font-size:11px; font-weight:700; letter-spacing:1px; background:transparent; }}
-QLabel#hint {{ color:{C_MUTED}; font-size:11px; background:transparent; }}
-QLabel#warn {{ color:{C_WARN}; font-size:11px; background:transparent; }}
-
-QFrame#workflow {{ background:{C_BG2}; border-bottom:1px solid {C_BORDER}; }}
-QPushButton#step {{ background:transparent; color:{C_MUTED}; border:0; border-bottom:3px solid transparent;
-    border-radius:0; padding:9px 16px; font-weight:600; }}
-QPushButton#step:hover {{ color:{C_TEXT}; }}
-QPushButton#step[state="done"] {{ color:{C_OK}; }}
-QPushButton#step[state="error"] {{ color:{C_DANGER}; }}
-QPushButton#step[current="true"] {{ color:white; border-bottom:3px solid {C_PRIMARY}; background:{C_CARD}; }}
-QLabel#arrow {{ color:{C_BORDER}; background:transparent; }}
-
-QFrame#sidebar {{ background:{C_BG2}; border-right:1px solid {C_BORDER}; }}
-QFrame#card, QFrame#bestCard {{ background:{C_CARD}; border:1px solid {C_BORDER}; border-radius:8px; }}
-QFrame#card QLabel, QFrame#bestCard QLabel {{ background:transparent; }}
-QFrame#bestCard {{ border:1px solid {C_WARN}; }}
-QLabel#statValue {{ font-size:22px; font-weight:700; color:white; }}
-QLabel#statCap {{ font-size:11px; color:{C_MUTED}; }}
-
-QGroupBox {{ background:transparent; border:1px solid {C_BORDER}; border-radius:8px; margin-top:14px;
-    padding:12px 10px 8px 10px; color:#93C5FD; font-weight:700; }}
-QGroupBox::title {{ subcontrol-origin:margin; left:12px; padding:0 6px; background:{C_BG2}; }}
-
-QPushButton {{ background:{C_PRIMARY}; color:white; border:0; border-radius:5px; padding:7px 14px; font-weight:600; }}
-QPushButton:hover {{ background:#3B82F6; }}
-QPushButton:disabled {{ background:#1F2937; color:#6B7280; }}
-QPushButton#secondary {{ background:#1F2937; color:{C_TEXT}; border:1px solid {C_BORDER}; }}
-QPushButton#secondary:hover {{ background:#273449; }}
-QPushButton#success {{ background:#059669; }}
-QPushButton#success:hover {{ background:{C_OK}; }}
-QPushButton#danger {{ background:#B91C1C; }}
-QPushButton#danger:hover {{ background:{C_DANGER}; }}
-QPushButton#warning {{ background:#B45309; }}
-QPushButton#warning:hover {{ background:{C_WARN}; }}
-
-QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox {{ background:#1F2937; color:#F9FAFB; border:1px solid #3B4A63;
-    border-radius:4px; padding:5px 8px; min-height:18px; }}
-QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus, QComboBox:focus {{ border:1px solid {C_PRIMARY}; }}
-QComboBox QAbstractItemView {{ background:#1F2937; selection-background-color:{C_PRIMARY}; }}
-
-QTableWidget {{ background:{C_BG}; alternate-background-color:#0F1A2E; color:{C_TEXT};
-    gridline-color:{C_BORDER}; border:1px solid {C_BORDER}; font-size:11px; selection-background-color:#1D4ED8; }}
-QHeaderView::section {{ background:#1A2740; color:#93C5FD; padding:6px; border:0;
-    border-right:1px solid {C_BORDER}; font-weight:700; font-size:11px; }}
-QTextEdit {{ background:{C_BG}; color:#86EFAC; border:1px solid {C_BORDER}; font-family:"DejaVu Sans Mono",monospace; }}
-QListWidget {{ background:transparent; border:0; outline:0; }}
-QListWidget::item {{ padding:7px 8px; border-radius:5px; margin:1px 0; }}
-QListWidget::item:selected {{ background:{C_PRIMARY}; color:white; }}
-QListWidget::item:hover:!selected {{ background:#1F2937; }}
-
-QTabWidget::pane {{ border:1px solid {C_BORDER}; border-radius:4px; }}
-QTabBar::tab {{ background:#1F2937; color:{C_MUTED}; padding:7px 14px; border-top-left-radius:4px; border-top-right-radius:4px; }}
-QTabBar::tab:selected {{ background:{C_PRIMARY}; color:white; }}
-QCheckBox, QRadioButton {{ background:transparent; color:{C_TEXT}; }}
-QStatusBar {{ background:{C_BG}; border-top:1px solid {C_BORDER}; color:{C_MUTED}; }}
-QStatusBar QLabel {{ background:transparent; }}
-QToolButton#collapse {{ background:transparent; color:#93C5FD; border:0; font-weight:700; }}
-QSplitter::handle {{ background:{C_BORDER}; }}
-QFrame#staleBanner {{ background:#3A2F12; border:1px solid {C_WARN}; border-radius:6px; }}
-QFrame#staleBanner QLabel {{ color:{C_WARN}; font-weight:600; background:transparent; }}
-QLineEdit[invalid="true"] {{ border:1px solid {C_DANGER}; background:#2A1A1F; }}
-QScrollArea {{ background:transparent; border:0; }}
-QScrollBar:vertical {{ background:{C_BG}; width:12px; margin:0; }}
-QScrollBar:horizontal {{ background:{C_BG}; height:12px; margin:0; }}
-QScrollBar::handle:vertical {{ background:#3B4A63; border-radius:5px; min-height:28px; margin:2px; }}
-QScrollBar::handle:horizontal {{ background:#3B4A63; border-radius:5px; min-width:28px; margin:2px; }}
-QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background:{C_PRIMARY}; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
-QScrollBar::add-page, QScrollBar::sub-page {{ background:transparent; }}
-QMenuBar {{ background:{C_BG}; color:{C_TEXT}; }}
-QMenuBar::item {{ background:transparent; padding:5px 10px; }}
-QMenuBar::item:selected {{ background:{C_CARD}; }}
-QMenu {{ background:{C_CARD}; color:{C_TEXT}; border:1px solid {C_BORDER}; padding:4px; }}
-QMenu::item {{ padding:5px 24px 5px 18px; background:transparent; }}
-QMenu::item:selected {{ background:{C_PRIMARY}; color:#FFFFFF; }}
-QMenu::item:disabled {{ color:{C_MUTED}; }}
-QMenu::separator {{ height:1px; background:{C_BORDER}; margin:4px 8px; }}
-"""
+# The application-wide style sheet, generated from the shared design tokens.
+THEME = ui_theme.STYLESHEET
 
 CATALOG_SHORT = {"QDMT": "QDMT Duct Split", "Miraco": "Miraco 50UB/38BB", "Rooftop": "Carrier Rooftop RTU"}
 
@@ -446,6 +354,8 @@ def _btn(text, name=None, slot=None, tip=None):
     b = QPushButton(text)
     if name:
         b.setObjectName(name)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setMinimumHeight(ui_theme.BTN_H)
     if slot:
         b.clicked.connect(slot)
     if tip:
@@ -549,8 +459,14 @@ def _page(title, subtitle):
     v = QVBoxLayout(page)
     v.setContentsMargins(20, 16, 20, 12)
     v.setSpacing(12)
-    v.addWidget(_label(title, "pageTitle"))
-    v.addWidget(_label(subtitle, "pageSub"))
+    header = QFrame()
+    header.setObjectName("pageHeader")
+    hv = QVBoxLayout(header)
+    hv.setContentsMargins(0, 0, 0, 10)
+    hv.setSpacing(2)
+    hv.addWidget(_label(title, "pageTitle"))
+    hv.addWidget(_label(subtitle, "pageSub"))
+    v.addWidget(header)
     return page, v
 
 
@@ -1731,7 +1647,9 @@ def _build_hap_page(app):
 
     # preview + info
     split = QHBoxLayout()
-    app.preview = PreviewLabel("No report loaded")
+    app.preview = PreviewLabel(
+        "No report loaded\n\nLoad a HAP Systems Design Report to preview it here.\n"
+        "Supported formats: RTF · PDF · PNG · JPG")
     app.preview.setAlignment(Qt.AlignCenter)
     app.preview.setWordWrap(True)
     app.preview.setMinimumHeight(180)
@@ -2033,7 +1951,10 @@ def _build_equipment_page(app):
     bar.addWidget(app.export, 1, 1)
     bar.setColumnStretch(0, 1)
     bar.setColumnStretch(1, 1)
-    rv.addLayout(bar)
+    # The catalog actions belong to the Catalog Search tab, so they live inside
+    # that tab's body rather than floating above the tab bar (where they looked
+    # like they applied to whichever tab was open).
+    sv.addLayout(bar)
 
     right_tabs.addTab(search_tab, "Catalog Search (Legacy / Unconfirmed)")
     right_tabs.setTabToolTip(

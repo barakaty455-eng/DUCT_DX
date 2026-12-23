@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
@@ -444,10 +444,13 @@ class CadIntegrationPage(QWidget):
         layout.addWidget(self.unit_combo)
         self.import_button = QPushButton("Import DXF")
         icons.set_button(self.import_button, "import", role="default")
+        self.import_button.setMinimumWidth(170)
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.import_button.clicked.connect(lambda checked=False: self.import_file())
-        layout.addWidget(self.import_button)
+        # Natural width, left aligned: a full-width banner button dominated the
+        # page and made a single action look like a page-level command bar.
+        layout.addWidget(self.import_button, 0, Qt.AlignLeft)
         self.status = QLabel("No DXF loaded")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -469,17 +472,19 @@ class CadIntegrationPage(QWidget):
         self.build_button = QPushButton("Build and calculate mapped network")
         icons.set_button(self.build_button, "calculate", role="on_primary")
         self.build_button.setObjectName("success")
+        self.build_button.setMinimumWidth(260)
         self.build_button.clicked.connect(self.build_and_calculate)
-        layout.addWidget(self.build_button)
+        layout.addWidget(self.build_button, 0, Qt.AlignLeft)
         self.export_button = QPushButton("Export CAD-derived engineering report")
         icons.set_button(self.export_button, "export", role="default")
+        self.export_button.setMinimumWidth(260)
         self._set_export_available(
             False, "Import a DXF, resolve the mapping, and build a valid network before exporting."
         )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.export_button.clicked.connect(lambda checked=False: self.export_report())
-        layout.addWidget(self.export_button)
+        layout.addWidget(self.export_button, 0, Qt.AlignLeft)
         self.results = QPlainTextEdit()
         self.results.setObjectName("cadEngineeringResults")
         self.results.setReadOnly(True)

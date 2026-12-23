@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from .cadviewer_adapter import CadViewerAdapter, UNIT_SCALES
 from .project_room_service import RoomCandidate
 from duct_design.cad.models import CadImport
+import ui_theme
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,27 @@ class CADWorkspaceResult:
 
 class CADWorkspaceDialog(QDialog):
     """Capture-only wrapper; it never mutates application room state."""
+
+    # Ordered most-upstream gate first so the reported reason is actionable.
+    _ACCEPT_REASON_ORDER = (
+        "cad_import_present", "source_path_present", "drawing_present",
+        "cad_import_matches_active_source", "cad_import_targets_meters",
+        "resolved_units_valid", "selected_row_present", "selected_room",
+        "worker_idle", "import_ready",
+    )
+    _ACCEPT_REASONS = {
+        "cad_import_present": "Import a DXF drawing with the Import DXF button first.",
+        "source_path_present": "Import a DXF drawing with the Import DXF button first.",
+        "drawing_present": "Import a DXF drawing with the Import DXF button first.",
+        "cad_import_matches_active_source": (
+            "The imported DXF no longer matches the active source; import it again."),
+        "cad_import_targets_meters": "Resolve the drawing units to metres before accepting rooms.",
+        "resolved_units_valid": "Resolve the drawing units before accepting rooms.",
+        "selected_row_present": "Select a room row in the table.",
+        "selected_room": "The selected table row is not a supported room.",
+        "worker_idle": "CAD processing is still running; wait for it to finish.",
+        "import_ready": "Finish importing the DXF and resolving its units.",
+    }
 
     def __init__(self, parent=None, *, embedded=False):
         super().__init__(parent)
@@ -74,6 +96,8 @@ class CADWorkspaceDialog(QDialog):
             QDialogButtonBox.NoButton if embedded else QDialogButtonBox.Cancel)
         self.accept_button = self.buttons.addButton("Accept selected rooms", QDialogButtonBox.AcceptRole)
         self.accept_button.setEnabled(False)
+        ui_theme.set_disabled_reason(
+            self.accept_button, self._ACCEPT_REASONS["cad_import_present"])
         self.buttons.rejected.connect(self.reject)
         self.accept_button.clicked.connect(self.accept_workspace)
         layout.addWidget(self.buttons)
@@ -134,13 +158,17 @@ class CADWorkspaceDialog(QDialog):
     def _update_accept_state(self):
         """Keep acceptance enabled only when the imported CAD state is usable."""
         conditions = self._accept_conditions()
-        ready = all(conditions.values())
-        self.accept_button.setEnabled(bool(ready))
+        # Every disabled state explains *why* it is unavailable (tooltip +
+        # accessible description), so a greyed-out button is never a dead end.
+        reason = ui_theme.explain_enabled_state(
+            self.accept_button, conditions, self._ACCEPT_REASONS,
+            self._ACCEPT_REASON_ORDER, enabled=all(conditions.values()))
+        ready = not reason
         if conditions["selected_room"] and conditions["import_ready"] and not conditions["worker_idle"]:
             self._schedule_accept_refresh()
         else:
             self._accept_waiting_worker = None
-        return bool(ready)
+        return ready
 
     def _accept_conditions(self) -> dict[str, bool]:
         """Expose each independent acceptance gate for diagnostics and tests."""

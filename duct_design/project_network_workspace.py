@@ -11,6 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import ui_theme
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
@@ -173,6 +174,9 @@ class ProjectNetworkWorkspace(QWidget):
             for record in DuctCatalogRepository().list_fitting_coefficients()
             if record.get("fitting_id")
         }
+        # Every action starts disabled *with a reason* until a topology item is
+        # selected (mirrors the no-selection branch of _show_item_details).
+        self._show_item_details(None, None)
 
     @staticmethod
     def _mapping(value: Any) -> Mapping[str, Any]:
@@ -274,9 +278,13 @@ class ProjectNetworkWorkspace(QWidget):
         )
         self.network_tree.clear()
         self.balancing_table.setRowCount(0)
-        self.export_report_button.setEnabled(False)
+        self._set_action_state(
+            self.export_report_button, False,
+            "Select a current validated network to export its balancing report.")
         self._item_details.clear()
-        self.edit_fittings_button.setEnabled(False)
+        self._set_action_state(
+            self.edit_fittings_button, False,
+            "Select a network to edit its fittings.")
 
         from integration.diffuser_terminal_mapping import (
             placement_mapping_states,
@@ -825,50 +833,77 @@ class ProjectNetworkWorkspace(QWidget):
         )
         return "\n".join(lines)
 
+    def _set_action_state(self, button, enabled: bool, reason: str) -> None:
+        """Enable/disable a mapping action and explain any disabled state."""
+        button.setEnabled(bool(enabled))
+        if enabled:
+            ui_theme.clear_disabled_reason(button)
+        else:
+            ui_theme.set_disabled_reason(button, reason)
+
     def _show_item_details(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None) -> None:
         self._update_balancing_view(current)
         if current is None:
             self.details.clear()
-            self.edit_return_button.setEnabled(False)
-            self.recalculate_network_button.setEnabled(False)
-            self.confirm_mapping_button.setEnabled(False)
-            self.remove_mapping_button.setEnabled(False)
-            self.map_return_button.setEnabled(False)
-            self.map_diffuser_button.setEnabled(False)
-            self.edit_fittings_button.setEnabled(False)
-            self.catalog_fitting_button.setEnabled(False)
+            for button, reason in (
+                (self.edit_return_button, "Select a mapped return grille in the topology tree."),
+                (self.recalculate_network_button, "Select a STALE or BLOCKED network to recalculate."),
+                (self.confirm_mapping_button, "Select a resolvable CAD relationship."),
+                (self.remove_mapping_button, "Select a removable CAD relationship."),
+                (self.map_return_button, "Select a return terminal with an available grille mapping."),
+                (self.map_diffuser_button, "Select a SUPPLY terminal with an available diffuser placement."),
+                (self.edit_fittings_button, "Select a network to edit its fittings."),
+                (self.catalog_fitting_button, "Select a network to choose a catalog fitting."),
+            ):
+                self._set_action_state(button, False, reason)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
-        self.edit_return_button.setEnabled(
+        self._set_action_state(
+            self.edit_return_button,
             isinstance(payload, Mapping)
             and bool(payload.get("return_grille_id"))
-            and current.text(1) == "MAPPED"
+            and current.text(1) == "MAPPED",
+            "Select a mapped return grille whose state is MAPPED.",
         )
         network_id = current.data(0, Qt.UserRole + 2)
-        self.recalculate_network_button.setEnabled(
-            bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
+        self._set_action_state(
+            self.recalculate_network_button,
+            bool(network_id) and current.text(1) in {"STALE", "BLOCKED"},
+            "Select a STALE or BLOCKED network to recalculate.",
         )
-        self.edit_fittings_button.setEnabled(bool(network_id))
-        self.catalog_fitting_button.setEnabled(bool(network_id))
+        self._set_action_state(
+            self.edit_fittings_button, bool(network_id),
+            "Select a network to edit its fittings.")
+        self._set_action_state(
+            self.catalog_fitting_button, bool(network_id),
+            "Select a network to choose a catalog fitting.")
         relationship_payload = current.data(0, Qt.UserRole + 1)
-        self.confirm_mapping_button.setEnabled(
+        self._set_action_state(
+            self.confirm_mapping_button,
             isinstance(relationship_payload, Mapping)
-            and bool(relationship_payload.get("can_resolve"))
+            and bool(relationship_payload.get("can_resolve")),
+            "Select a CAD relationship that can be resolved.",
         )
-        self.remove_mapping_button.setEnabled(
+        self._set_action_state(
+            self.remove_mapping_button,
             isinstance(relationship_payload, Mapping)
-            and bool(relationship_payload.get("can_remove"))
+            and bool(relationship_payload.get("can_remove")),
+            "Select a CAD relationship that can be removed.",
         )
-        self.map_return_button.setEnabled(
+        self._set_action_state(
+            self.map_return_button,
             isinstance(payload, Mapping)
             and bool(payload.get("return_grille_id"))
-            and bool(self._available_return_mapping_choices(payload))
+            and bool(self._available_return_mapping_choices(payload)),
+            "Select a return terminal with an available grille mapping.",
         )
-        self.map_diffuser_button.setEnabled(
+        self._set_action_state(
+            self.map_diffuser_button,
             isinstance(payload, Mapping)
             and bool(payload.get("placement_id"))
-            and bool(self._available_supply_mapping_choices(payload))
+            and bool(self._available_supply_mapping_choices(payload)),
+            "Select a SUPPLY terminal with an available diffuser placement.",
         )
 
     def _selected_network_entry(self, item=None):
@@ -885,7 +920,9 @@ class ProjectNetworkWorkspace(QWidget):
         from .reporting import project_network_balancing_table
 
         self.balancing_table.setRowCount(0)
-        self.export_report_button.setEnabled(False)
+        self._set_action_state(
+            self.export_report_button, False,
+            "Select a current validated network to export its balancing report.")
         entry = self._selected_network_entry(item) if item is not None else {}
         try:
             _, rows = project_network_balancing_table(entry)
@@ -902,7 +939,9 @@ class ProjectNetworkWorkspace(QWidget):
                 self.balancing_table.setItem(index, column, QTableWidgetItem(text))
         self.balancing_status.setText(
             "Fixed-flow additional loss requirements. These are not damper settings.")
-        self.export_report_button.setEnabled(bool(rows))
+        self._set_action_state(
+            self.export_report_button, bool(rows),
+            "Select a current validated network to export its balancing report.")
 
     def _export_selected_report(self):
         from .reporting import export_project_network_report
