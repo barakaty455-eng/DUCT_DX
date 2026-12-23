@@ -159,13 +159,13 @@ page-level verification is impossible here. Implementing it now is therefore cor
 
 ### P3 — Future improvements (unavailable data / larger work)
 
-| # | Gap | Files / methods | User-visible impact | Code exists? |
-| --- | --- | --- | --- | --- |
-| P3-1 | Room coverage / ADPI not calculated | `room_designer.py` (`coverage_status="not_calculated"`, `auto_distribute_diffusers`); `air_distribution/selection.py` | The UI shows throw **screening** only and states ADPI/coverage are not computed — honest, but no ADPI verdict is available | Partial (throw screening only) |
-| P3-2 | Automatic room-detection front-end not wired into the app | `CADViewer_Enhanced_Final/room_detection/engine.py` | Engineers select rooms explicitly via CAD Room Studio instead of an auto-detect step | Yes (standalone viewer); not app-wired by design |
-| P3-3 | Manufacturer page-level probe verification incomplete | `docs/ANDALOSIA_DIFFUSER_CATALOG_VERIFICATION.md`; catalog under `catalog/manufacturers/al_andalosia/2026/` | Catalog values are used from the company-specific 2026 source; per-PDF-page cross-checks are not reproducible | No (source archive absent) |
-| P3-4 | Five symbol tests skipped | `tests/test_symbols.py:55` | Symbol rendering is covered by 8 passing tests; 5 reference-comparison tests cannot run | No (original reference scripts absent) |
-| P3-5 | Fitting coefficient validity is `PROVISIONAL` | `duct_design/fitting/models.py:118`, `duct_design/fitting/ashrae_database/bridge.py:57` | Fitting losses compute correctly but are marked provisional pending review — deliberately honest | Yes (correctly gated) |
+| # | Gap | Files / methods | Impact | Evidence / reference | Status | Recommended action |
+| --- | --- | --- | --- | --- | --- | --- |
+| P3-1 | Room coverage / ADPI not calculated | `room_designer.py` (`auto_distribute_diffusers`, `coverage_status="not_calculated"` at `room_designer.py:3304`); `air_distribution/selection.py` | UI shows throw **screening** only; no ADPI verdict | Code sets `coverage_status="not_calculated"`; ASHRAE ADPI method is in ASHRAE *Fundamentals*, absent from local `books/` (no PDF page available) | Confirmed (not implemented) | Blocked on missing jet-trajectory / terminal-velocity data; do not invent a proxy |
+| P3-2 | Automatic room-detection front-end not wired into the app | `CADViewer_Enhanced_Final/room_detection/engine.py` (standalone only) | Engineers select rooms explicitly via CAD Room Studio instead of an auto-detect step | Engine exists standalone; no app wiring call found | Confirmed (not wired by design) | Document as limitation; integrate later when a detection source is available |
+| P3-3 | Manufacturer page-level probe verification incomplete | `docs/ANDALOSIA_DIFFUSER_CATALOG_VERIFICATION.md`; catalog under `catalog/manufacturers/al_andalosia/2026/` | Catalog values are used from the company-specific 2026 source; per-PDF-page cross-checks are not reproducible | Source archive / per-PDF-page data absent | Confirmed (source archive absent) | Obtain source archive or PDF cross-checks; do not retroactively relabel values |
+| P3-4 | Five symbol tests skipped | `tests/test_symbols.py:55-60` | Symbol rendering is covered by 8 passing tests; 5 reference-comparison tests cannot run | Skip reason: "original reference scripts are not available"; scripts absent from repo and `/mnt/user-data/uploads` | Confirmed (missing external scripts) | Leave skipped; do not fabricate scripts |
+| P3-5 | Fitting coefficient validity is `PROVISIONAL` | `duct_design/fitting/models.py:118`; `duct_design/fitting/ashrae_database/bridge.py:57` | Fitting losses compute correctly but are marked provisional pending review | Coefficients set to `PROVISIONAL` / `CATALOG_REFERENCE` (deliberate gating) | Confirmed (by design decision) | Keep provisional; update when review data is available |
 
 Accepted-by-design items (not gaps): diffuser throw/spacing is labelled *screening*; spatial routing
 is labelled "routes only; it does not size ducts"; CAD export is a "preliminary plan-view drawing,
