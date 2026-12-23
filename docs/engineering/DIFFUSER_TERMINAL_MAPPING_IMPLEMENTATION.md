@@ -146,9 +146,17 @@ dialog choices → `diffuser_mapping_requested("SYS-1","ROOM-1","P1","SUP-1","T1
 | Whitespace | `git diff --check` | clean |
 | Focused tests | `pytest` on workspace/p43/p44/cad_p4/phase12 | 61 passed |
 | New Stage 13 tests | `pytest tests/test_diffuser_terminal_mapping.py tests/test_project_network_workspace.py` | 24 passed |
-| Full suite (Python 3.12.8) | `pytest -q` | 2269 passed, 5 skipped |
-| Full suite (Python 3.11.9) | `pytest -q` | 2269 passed, 5 skipped |
-| GUI evidence | offscreen `widget.grab()` | `artifacts/ui-review/phase13/p4-supply-diffuser-mapping.png` |
+| Independent audit suite | `pytest tests/test_stage13_mapping_audit.py` | 23 passed |
+| Full suite (Python 3.12.8) | `pytest -q` | 2292 passed, 5 skipped |
+| Full suite (Python 3.11.9) | `pytest -q` | 2292 passed, 5 skipped |
+| GUI evidence | offscreen `widget.grab()` | `artifacts/ui-review/phase13/p4-supply-diffuser-mapping.png`; `docs/engineering/stage13_acceptance_evidence_final/` |
+
+Independent acceptance audit (production call chain, GUI acceptance, downstream
+P4/P6 gating): [`STAGE13_ACCEPTANCE_AUDIT.md`](file:///home/ali/Documents/DUCT_DX/docs/engineering/STAGE13_ACCEPTANCE_AUDIT.md).
+The audit demonstrated and fixed two production defects: the diffuser calculation did
+not pass canonical placements into P4 (`placement_ids` stayed empty, so no supply row
+was ever offered), and the duplicate-mapping guard compared a lower-case enum value to
+`"DIFFUSER"` and never fired.
 
 `G13.csv` is untouched. No GitHub Actions were triggered; all tests ran locally.
 

@@ -2798,7 +2798,9 @@ class App(QMainWindow):
                 if (
                     rel.relationship_type is RelationshipType.ROOM_TERMINAL
                     and str(rel.air_terminal_id or "") == pid
-                    and str(getattr(rel.air_terminal_kind, "value", rel.air_terminal_kind) or "")
+                    and str(
+                        getattr(rel.air_terminal_kind, "value", rel.air_terminal_kind) or ""
+                    ).upper()
                     == "DIFFUSER"
                 ):
                     raise ValueError(
@@ -7562,14 +7564,31 @@ class App(QMainWindow):
                 )
             self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
+            # Canonical Room Designer / CAD Room Studio supply placements drive the P4
+            # selection quantity and are persisted as ``placement_ids`` so the explicit
+            # supply-diffuser -> terminal mapping workflow operates on real placements.
+            # Only the layout whose canonical room matches the allocation is used.
+            cad_room = cart_item.get("cad_room_data") if isinstance(cart_item, dict) else None
+            cad_room_id = (
+                str(cad_room.get("canonical_room_id") or "")
+                if isinstance(cad_room, dict) else ""
+            )
             results = []
             for allocation in target_allocations:
+                placements: list[dict] = []
+                if cad_room_id and cad_room_id == str(allocation.project_room_id):
+                    raw_placements = cad_room.get("diffusers")
+                    if isinstance(raw_placements, (list, tuple)):
+                        placements = [
+                            dict(row) for row in raw_placements if isinstance(row, dict)
+                        ]
                 results.append(run_room_diffuser_selection(
                     context,
                     allocation,
                     all_allocations=all_allocations,
                     room_required_airflow_cfm=(
                         allocation.room_required_airflow_cfm),
+                    diffuser_placements=placements,
                     family=family,
                     max_nc=max_nc,
                     max_pressure_drop_inwg=float(self.diff_max_dp.value()),

@@ -1,0 +1,1888 @@
+{
+  "format": "duct-dx-project",
+  "schema_version": 9,
+  "units": {
+    "room_geometry": "m",
+    "airflow": "CFM",
+    "thermal_load": "Btu/hr",
+    "room_dimension_inputs": "ft",
+    "outdoor_temperature": "degC"
+  },
+  "metadata": {
+    "project_name": "stage13_acceptance_project",
+    "saved_at_utc": "2026-12-23T14:48:08.072520+00:00"
+  },
+  "settings": {
+    "diffuser_application": "Office (Private)",
+    "diffuser_type": "Circular (CCD)",
+    "diffuser_max_nc": 35.0,
+    "diffuser_max_dp_inwg": 0.2,
+    "energy_hours_per_year": 2000,
+    "energy_tariff": "0.20",
+    "energy_currency": "USD",
+    "diffuser_room_width_ft": 20.0,
+    "diffuser_room_length_ft": 20.0,
+    "diffuser_ceiling_height_ft": 10.0
+  },
+  "systems": [
+    {
+      "name": "SYS-1",
+      "total_btu": 24000.0,
+      "sensible_btu": 18000.0,
+      "cfm": 992.0,
+      "heating_btu": 0.0,
+      "esp": 0.5,
+      "status": "Pending",
+      "model": "",
+      "floor_area_ft2": 400.0,
+      "warnings": [],
+      "critical_errors": [],
+      "validation_status": "VALID",
+      "validation_override_reason": ""
+    }
+  ],
+  "selection_inputs": {
+    "total_btu": "",
+    "sensible_btu": "",
+    "cfm": "",
+    "heating_btu": "",
+    "esp": "",
+    "esp_source": "",
+    "esp_source_kind": "MISSING",
+    "max_sound": "0",
+    "ceiling_void_mm": "0",
+    "ceiling_allowance_mm": "100",
+    "drain_run_m": "0",
+    "catalog_family": "All Catalogs",
+    "phase": "Any",
+    "outdoor_temperature": "43",
+    "fan_speed": "High",
+    "ceiling_enforce": false,
+    "capacity_margin_percent": 10.0,
+    "airflow_margin_percent": 10.0,
+    "sensible_margin_percent": 10.0,
+    "floor_area_ft2": 0.0,
+    "validation_status": "VALID",
+    "validation_warnings": [],
+    "validation_critical_errors": [],
+    "validation_override_reason": null
+  },
+  "cart": [
+    {
+      "system_name": "SYS-1",
+      "equipment": {
+        "system": "SYS-1",
+        "system_id": "SYS-1",
+        "model": "53QDMT60-518",
+        "catalog": "QDMT",
+        "catalog_id": "qdmt",
+        "catalog_version": "1",
+        "catalog_sha256": "sha",
+        "manufacturer": "Carrier",
+        "category": "duct_split",
+        "table_prefix": "",
+        "class_kbtu": 0.0,
+        "rated_capacity": 45920.0,
+        "indoor_model": "53QDMT60-518",
+        "outdoor_model": "",
+        "indoor_dims": "",
+        "outdoor_dims": "",
+        "power_supply": "",
+        "heating_btu": 0.0,
+        "sound_dba": 0.0,
+        "eer": 0.0,
+        "total_btu": 24000.0,
+        "sensible_btu": 18000.0,
+        "cfm": 992.0,
+        "required_cfm": 992.0,
+        "required_airflow_cfm": 992.0,
+        "design_cfm": 992.0,
+        "room_required_airflow_cfm": 992.0,
+        "room_design_airflow_cfm": 992.0,
+        "catalog_airflow_cfm": 992.0,
+        "selected_operating_airflow_cfm": 992.0,
+        "available_unit_cfm": 992.0,
+        "equipment_airflow_cfm": 992.0,
+        "airflow_unit": "CFM",
+        "available_unit_cfm_status": "unverified_catalog_point",
+        "airflow_source": "confirmed selection qdmt v1",
+        "airflow_provenance": "missing_catalog_point_approval",
+        "airflow_esp_inwg": null,
+        "available_esp_provenance": {},
+        "catalog_max_esp_inwg": 0.4,
+        "requested_esp_inwg": null,
+        "required_esp_inwg": null,
+        "required_esp_provenance": {},
+        "fan_speed_resolved": "High",
+        "esp": null,
+        "esp_provenance": "UNAVAILABLE",
+        "outdoor": 43,
+        "fan": "High",
+        "status": "compatible",
+        "selection_confirmed": true,
+        "equipment_confirmation_status": "confirmed",
+        "confirmed_selection_id": "SEL-1",
+        "equipment_id": "EQ-1",
+        "indoor_unit_id": "IDU-1",
+        "canonical_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+        "outdoor_component_id": "ODU-1",
+        "equipment_served_systems": [
+          "66bd5f85fcd9491e85debcf5c42b7202"
+        ],
+        "room_airflow_allocations": {
+          "66bd5f85fcd9491e85debcf5c42b7202": 400.0
+        },
+        "room_allocation_records": [
+          {
+            "equipment_id": "EQ-1",
+            "project_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+            "allocated_airflow": 400.0,
+            "airflow_unit": "CFM",
+            "allocated_airflow_cfm": 400.0,
+            "allocation_source": "user_explicit",
+            "allocation_status": "valid",
+            "system_id": "SYS-1",
+            "project_key": "PROJ-AUDIT",
+            "indoor_unit_id": "IDU-1",
+            "confirmed_selection_id": "SEL-1",
+            "allocation_revision": 1,
+            "room_required_airflow_cfm": null,
+            "provenance": {
+              "conversion_factor_to_cfm": 1.0
+            }
+          }
+        ],
+        "room_airflow_allocation_cfm": 400.0,
+        "allocated_airflow_cfm": 400.0,
+        "diffuser_design_airflow_cfm": 400.0
+      },
+      "room": {
+        "canonical_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+        "geometry_revision": 0,
+        "layout_stale": false,
+        "vertices": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            0.0
+          ],
+          [
+            5.0,
+            5.0
+          ],
+          [
+            0.0,
+            5.0
+          ]
+        ],
+        "height": 3.0,
+        "diffusers": [
+          {
+            "id": "DIFF-1",
+            "tag": "D-1",
+            "x_m": 1.0,
+            "y_m": 1.0
+          }
+        ],
+        "returns": [],
+        "indoor_units": []
+      },
+      "diffuser_selection_snapshot": {
+        "success": true,
+        "status": "p4_catalog_selected",
+        "calculation_source": "P4",
+        "engineering_compliant": null,
+        "model": "CCD-14",
+        "size": "14 in diameter",
+        "qty": 1,
+        "cfm_each": 400.0,
+        "v_fpm": 0.0,
+        "dp_inwg": 0.046363636363636364,
+        "nc": null,
+        "t50_ft": 0.0,
+        "positions": [],
+        "warnings": [
+          "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, spatial placement, and ADPI still require separate validation.",
+          "Vendor throw endpoint/terminal-velocity definitions are inconsistent; range endpoints are retained as printed and are not asserted to be T100/T50.",
+          "Optional nc_numeric is unavailable for this request.",
+          "Performance values linearly interpolated between catalog airflow points; estimate only.",
+          "NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated.",
+          "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+          "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+        ],
+        "errors": [],
+        "p4_room_results": [
+          {
+            "project_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+            "system_id": "SYS-1",
+            "equipment_id": "EQ-1",
+            "confirmed_selection_id": "SEL-1",
+            "indoor_unit_id": "IDU-1",
+            "allocation_revision": 1,
+            "room_required_airflow_cfm": null,
+            "equipment_available_airflow_cfm": 992.0,
+            "allocated_room_airflow_cfm": 400.0,
+            "diffuser_design_airflow_cfm": 400.0,
+            "selected_diffuser_rated_airflow_cfm": 430.0,
+            "airflow_unit": "CFM",
+            "airflow_source": "user_explicit",
+            "airflow_provenance": "confirmed_equipment_room_allocation",
+            "placement_ids": [
+              "DIFF-1"
+            ],
+            "physical_placement_count": 1,
+            "placement_quantity_status": "matched",
+            "diffuser_result": {
+              "status": "selected",
+              "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+              "equipment_id": "EQ-1",
+              "catalog_id": "approved_test_diffusers",
+              "catalog_version": "1",
+              "model_id": "CCD-14",
+              "family": "CCD-supply",
+              "quantity": 1,
+              "room_airflow_cfm": 400.0,
+              "equipment_airflow_cfm": 992.0,
+              "airflow_per_diffuser_cfm": 400.0,
+              "catalog_airflow_cfm": 430.0,
+              "neck_size": "14 in diameter",
+              "throw_max_ft": 11.636363636363637,
+              "pressure_drop_inwg": 0.046363636363636364,
+              "nc_numeric": null,
+              "warnings": [
+                "Vendor throw endpoint/terminal-velocity definitions are inconsistent; range endpoints are retained as printed and are not asserted to be T100/T50.",
+                "Optional nc_numeric is unavailable for this request.",
+                "Performance values linearly interpolated between catalog airflow points; estimate only.",
+                "NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated."
+              ],
+              "rejection_reasons": [],
+              "provenance": {
+                "catalog_id": "approved_test_diffusers",
+                "catalog_version": "1",
+                "manufacturer": "Test fixture only",
+                "source_file": null,
+                "source_sha256": null,
+                "printed_page": 6,
+                "verification_status": "verified",
+                "pressure_value_basis": "total",
+                "pressure_source_field": "total_pressure_inwg",
+                "pressure_constraint_basis": "total",
+                "pressure_limit_mode": "hard_limit"
+              },
+              "candidate": {
+                "model_id": "CCD-14",
+                "family": "CCD-supply",
+                "face_shape": "circular",
+                "face_size": "14 in diameter",
+                "neck_shape": "circular",
+                "neck_size": "14 in diameter",
+                "throw_direction": "radial-horizontal",
+                "airflow_cfm": 400.0,
+                "calculator_airflow_cfm": 400.0,
+                "neck_velocity_fpm": 372.72727272727275,
+                "total_pressure_inwg": 0.046363636363636364,
+                "throw_min_ft": 7.454545454545455,
+                "throw_max_ft": 11.636363636363637,
+                "nc_label": "<20",
+                "nc_numeric": null,
+                "sound_power_lwa_db_a": null,
+                "acoustic_basis": "Catalog NC column; room attenuation basis unresolved",
+                "printed_page": 6,
+                "verification_status": "verified",
+                "notes": "Vendor throw endpoint/terminal-velocity definitions are inconsistent; range endpoints are retained as printed and are not asserted to be T100/T50.",
+                "directional_flow_cfm_each": null,
+                "catalog_ak_raw_ft2": null,
+                "calculator_ak_ft2": null,
+                "airflow_basis": "catalog_table_reported",
+                "pressure_basis": "total",
+                "static_pressure_signed_inwg": null,
+                "static_pressure_magnitude_inwg": null,
+                "static_pressure_sign_convention": null,
+                "static_pressure_basis_verified": false,
+                "automatic_selection_approved": true,
+                "family_engine_approved": true,
+                "nc_basis_verified": true,
+                "throw_basis_verified": true,
+                "static_pressure_inwg": null,
+                "project_owner_authorized": false,
+                "authorization_revision": null,
+                "authorization_source": null,
+                "interpolation_approval_policy": "both_bracketing_operating_points_must_be_approved",
+                "nc_upper_bound": null,
+                "nc_interpolation_policy": "maximum_verified_bracket_endpoint",
+                "nc_bracket_values": [
+                  null,
+                  null
+                ],
+                "curve_bracket_cfm": [
+                  320.0,
+                  430.0
+                ],
+                "interpolation_fraction": 0.7272727272727273,
+                "interpolation_endpoints": [
+                  {
+                    "endpoint_id": "CCD-14@320CFM",
+                    "model_id": "CCD-14",
+                    "airflow_cfm": 320.0,
+                    "source_provenance": {},
+                    "engineering_diagnostics": [],
+                    "pressure_basis": "total",
+                    "airflow_basis": "catalog_table_reported"
+                  },
+                  {
+                    "endpoint_id": "CCD-14@430CFM",
+                    "model_id": "CCD-14",
+                    "airflow_cfm": 430.0,
+                    "source_provenance": {},
+                    "engineering_diagnostics": [],
+                    "pressure_basis": "total",
+                    "airflow_basis": "catalog_table_reported"
+                  }
+                ],
+                "pressure_assessment": {
+                  "basis": "total",
+                  "mode": "hard_limit",
+                  "value_inwg": 0.046363636363636364,
+                  "limit_inwg": 0.2,
+                  "comparable": true,
+                  "compliant": true,
+                  "warning": null
+                },
+                "catalog_rated_airflow_cfm": 430.0,
+                "eligibility": {
+                  "status": "eligible_with_warnings",
+                  "reasons": [],
+                  "warnings": [
+                    "Optional nc_numeric is unavailable for this request."
+                  ],
+                  "manufacturer_verification_status": "verified",
+                  "manufacturer_source_approval": "not_established",
+                  "catalog_record_eligibility": "eligible",
+                  "engineering_applicability": "satisfied_for_requested_fields",
+                  "calculation_completeness": "complete_for_request",
+                  "record_selection_approval": true,
+                  "required_fields": [
+                    "airflow_cfm",
+                    "total_pressure_inwg"
+                  ],
+                  "missing_fields": [],
+                  "invalid_fields": [],
+                  "calculation_basis": {
+                    "pressure_basis": "total",
+                    "airflow_basis": "catalog_table_reported"
+                  },
+                  "source_provenance": {
+                    "source_pdf": null,
+                    "source_pdf_sha256": null,
+                    "source_pdf_page": null,
+                    "source_printed_page": null,
+                    "source_table_id": null,
+                    "source_row_id": null
+                  },
+                  "product_constraints": [],
+                  "authorization_context": {
+                    "authorized": false,
+                    "revision": null
+                  },
+                  "diagnostic_decisions": []
+                },
+                "air_distribution_screening_alternatives": [
+                  {
+                    "model_id": "CCD-14",
+                    "family": "CCD-supply",
+                    "catalog_id": "approved_test_diffusers",
+                    "catalog_version": "1",
+                    "quantity": 1,
+                    "airflow_per_diffuser_cfm": 400.0,
+                    "catalog_rated_airflow_cfm": 430.0,
+                    "screening": {
+                      "model_id": "CCD-14",
+                      "family": "ccd-supply",
+                      "discharge_pattern": "radial-horizontal",
+                      "quantity": 1,
+                      "orientation": null,
+                      "airflow_per_diffuser_cfm": 400.0,
+                      "mounting_height_m": null,
+                      "room_dimensions_m": [
+                        5.0,
+                        5.0
+                      ],
+                      "area_basis": "neck",
+                      "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                      "verification_status": "generic_standard_reference_not_product_verified",
+                      "status": "screened",
+                      "warnings": [
+                        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                      ],
+                      "catalog_ceiling_height_limit": {
+                        "status": "mounting_height_unavailable"
+                      },
+                      "catalog_height_airflow_status": "mounting_height_unavailable",
+                      "kc3": 1.1,
+                      "ao_m2": 0.09931466590310954,
+                      "ao_basis": "neck",
+                      "throw_zone3_m_by_terminal_velocity_fpm": {
+                        "50.0": 2.5942146321973047,
+                        "100.0": 1.2971073160986524,
+                        "150.0": 0.864738210732435
+                      },
+                      "throw_zone3_ft_by_terminal_velocity_fpm": {
+                        "50.0": 8.511202861539713,
+                        "100.0": 4.255601430769857,
+                        "150.0": 2.837067620513238
+                      },
+                      "room_span_m": 5.0,
+                      "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                        "50.0": 0.518842926439461,
+                        "100.0": 0.2594214632197305,
+                        "150.0": 0.172947642146487
+                      },
+                      "manufacturer_throw_max_ft": 11.636363636363637,
+                      "manufacturer_data_verification_status": "verified"
+                    },
+                    "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                  },
+                  {
+                    "model_id": "CCD-12",
+                    "family": "CCD-supply",
+                    "catalog_id": "approved_test_diffusers",
+                    "catalog_version": "1",
+                    "quantity": 1,
+                    "airflow_per_diffuser_cfm": 400.0,
+                    "catalog_rated_airflow_cfm": 470.0,
+                    "screening": {
+                      "model_id": "CCD-12",
+                      "family": "ccd-supply",
+                      "discharge_pattern": "radial-horizontal",
+                      "quantity": 1,
+                      "orientation": null,
+                      "airflow_per_diffuser_cfm": 400.0,
+                      "mounting_height_m": null,
+                      "room_dimensions_m": [
+                        5.0,
+                        5.0
+                      ],
+                      "area_basis": "neck",
+                      "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                      "verification_status": "generic_standard_reference_not_product_verified",
+                      "status": "screened",
+                      "warnings": [
+                        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                      ],
+                      "catalog_ceiling_height_limit": {
+                        "status": "mounting_height_unavailable"
+                      },
+                      "catalog_height_airflow_status": "mounting_height_unavailable",
+                      "kc3": 1.1,
+                      "ao_m2": 0.07296587699003966,
+                      "ao_basis": "neck",
+                      "throw_zone3_m_by_terminal_velocity_fpm": {
+                        "50.0": 3.0265837375635227,
+                        "100.0": 1.5132918687817614,
+                        "150.0": 1.0088612458545074
+                      },
+                      "throw_zone3_ft_by_terminal_velocity_fpm": {
+                        "50.0": 9.929736671796334,
+                        "100.0": 4.964868335898167,
+                        "150.0": 3.309912223932111
+                      },
+                      "room_span_m": 5.0,
+                      "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                        "50.0": 0.6053167475127046,
+                        "100.0": 0.3026583737563523,
+                        "150.0": 0.20177224917090147
+                      },
+                      "manufacturer_throw_max_ft": 11.0,
+                      "manufacturer_data_verification_status": "verified"
+                    },
+                    "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                  },
+                  {
+                    "model_id": "CCD-8",
+                    "family": "CCD-supply",
+                    "catalog_id": "approved_test_diffusers",
+                    "catalog_version": "1",
+                    "quantity": 2,
+                    "airflow_per_diffuser_cfm": 200.0,
+                    "catalog_rated_airflow_cfm": 210.0,
+                    "screening": {
+                      "model_id": "CCD-8",
+                      "family": "ccd-supply",
+                      "discharge_pattern": "radial-horizontal",
+                      "quantity": 2,
+                      "orientation": null,
+                      "airflow_per_diffuser_cfm": 200.0,
+                      "mounting_height_m": null,
+                      "room_dimensions_m": [
+                        5.0,
+                        5.0
+                      ],
+                      "area_basis": "neck",
+                      "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                      "verification_status": "generic_standard_reference_not_product_verified",
+                      "status": "screened",
+                      "warnings": [
+                        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                      ],
+                      "catalog_ceiling_height_limit": {
+                        "status": "mounting_height_unavailable"
+                      },
+                      "catalog_height_airflow_status": "mounting_height_unavailable",
+                      "kc3": 1.1,
+                      "ao_m2": 0.03242927866223985,
+                      "ao_basis": "neck",
+                      "throw_zone3_m_by_terminal_velocity_fpm": {
+                        "50.0": 2.269937803172642,
+                        "100.0": 1.134968901586321,
+                        "150.0": 0.7566459343908806
+                      },
+                      "throw_zone3_ft_by_terminal_velocity_fpm": {
+                        "50.0": 7.44730250384725,
+                        "100.0": 3.723651251923625,
+                        "150.0": 2.482434167949083
+                      },
+                      "room_span_m": 5.0,
+                      "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                        "50.0": 0.4539875606345284,
+                        "100.0": 0.2269937803172642,
+                        "150.0": 0.15132918687817612
+                      },
+                      "manufacturer_throw_max_ft": 7.714285714285714,
+                      "manufacturer_data_verification_status": "verified"
+                    },
+                    "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                  },
+                  {
+                    "model_id": "CCD-10",
+                    "family": "CCD-supply",
+                    "catalog_id": "approved_test_diffusers",
+                    "catalog_version": "1",
+                    "quantity": 2,
+                    "airflow_per_diffuser_cfm": 200.0,
+                    "catalog_rated_airflow_cfm": 220.0,
+                    "screening": {
+                      "model_id": "CCD-10",
+                      "family": "ccd-supply",
+                      "discharge_pattern": "radial-horizontal",
+                      "quantity": 2,
+                      "orientation": null,
+                      "airflow_per_diffuser_cfm": 200.0,
+                      "mounting_height_m": null,
+                      "room_dimensions_m": [
+                        5.0,
+                        5.0
+                      ],
+                      "area_basis": "neck",
+                      "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                      "verification_status": "generic_standard_reference_not_product_verified",
+                      "status": "screened",
+                      "warnings": [
+                        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                      ],
+                      "catalog_ceiling_height_limit": {
+                        "status": "mounting_height_unavailable"
+                      },
+                      "catalog_height_airflow_status": "mounting_height_unavailable",
+                      "kc3": 1.1,
+                      "ao_m2": 0.05067074790974978,
+                      "ao_basis": "neck",
+                      "throw_zone3_m_by_terminal_velocity_fpm": {
+                        "50.0": 1.815950242538113,
+                        "100.0": 0.9079751212690566,
+                        "150.0": 0.6053167475127044
+                      },
+                      "throw_zone3_ft_by_terminal_velocity_fpm": {
+                        "50.0": 5.957842003077799,
+                        "100.0": 2.9789210015388994,
+                        "150.0": 1.9859473343592662
+                      },
+                      "room_span_m": 5.0,
+                      "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                        "50.0": 0.3631900485076226,
+                        "100.0": 0.1815950242538113,
+                        "150.0": 0.12106334950254087
+                      },
+                      "manufacturer_throw_max_ft": 7.909090909090909,
+                      "manufacturer_data_verification_status": "verified"
+                    },
+                    "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                  },
+                  {
+                    "model_id": "CCD-6",
+                    "family": "CCD-supply",
+                    "catalog_id": "approved_test_diffusers",
+                    "catalog_version": "1",
+                    "quantity": 3,
+                    "airflow_per_diffuser_cfm": 133.33333333333334,
+                    "catalog_rated_airflow_cfm": 135.0,
+                    "screening": {
+                      "model_id": "CCD-6",
+                      "family": "ccd-supply",
+                      "discharge_pattern": "radial-horizontal",
+                      "quantity": 3,
+                      "orientation": null,
+                      "airflow_per_diffuser_cfm": 133.33333333333334,
+                      "mounting_height_m": null,
+                      "room_dimensions_m": [
+                        5.0,
+                        5.0
+                      ],
+                      "area_basis": "neck",
+                      "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                      "verification_status": "generic_standard_reference_not_product_verified",
+                      "status": "screened",
+                      "warnings": [
+                        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                      ],
+                      "catalog_ceiling_height_limit": {
+                        "status": "mounting_height_unavailable"
+                      },
+                      "catalog_height_airflow_status": "mounting_height_unavailable",
+                      "kc3": 1.1,
+                      "ao_m2": 0.018241469247509915,
+                      "ao_basis": "neck",
+                      "throw_zone3_m_by_terminal_velocity_fpm": {
+                        "50.0": 2.0177224917090157,
+                        "100.0": 1.0088612458545079,
+                        "150.0": 0.6725741639030052
+                      },
+                      "throw_zone3_ft_by_terminal_velocity_fpm": {
+                        "50.0": 6.619824447864224,
+                        "100.0": 3.309912223932112,
+                        "150.0": 2.2066081492880745
+                      },
+                      "room_span_m": 5.0,
+                      "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                        "50.0": 0.40354449834180317,
+                        "100.0": 0.20177224917090159,
+                        "150.0": 0.13451483278060103
+                      },
+                      "manufacturer_throw_max_ft": 6.0,
+                      "manufacturer_data_verification_status": "verified"
+                    },
+                    "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                  }
+                ],
+                "air_distribution_screening": {
+                  "model_id": "CCD-14",
+                  "family": "ccd-supply",
+                  "discharge_pattern": "radial-horizontal",
+                  "quantity": 1,
+                  "orientation": null,
+                  "airflow_per_diffuser_cfm": 400.0,
+                  "mounting_height_m": null,
+                  "room_dimensions_m": [
+                    5.0,
+                    5.0
+                  ],
+                  "area_basis": "neck",
+                  "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                  "verification_status": "generic_standard_reference_not_product_verified",
+                  "status": "screened",
+                  "warnings": [
+                    "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                    "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                  ],
+                  "catalog_ceiling_height_limit": {
+                    "status": "mounting_height_unavailable"
+                  },
+                  "catalog_height_airflow_status": "mounting_height_unavailable",
+                  "kc3": 1.1,
+                  "ao_m2": 0.09931466590310954,
+                  "ao_basis": "neck",
+                  "throw_zone3_m_by_terminal_velocity_fpm": {
+                    "50.0": 2.5942146321973047,
+                    "100.0": 1.2971073160986524,
+                    "150.0": 0.864738210732435
+                  },
+                  "throw_zone3_ft_by_terminal_velocity_fpm": {
+                    "50.0": 8.511202861539713,
+                    "100.0": 4.255601430769857,
+                    "150.0": 2.837067620513238
+                  },
+                  "room_span_m": 5.0,
+                  "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                    "50.0": 0.518842926439461,
+                    "100.0": 0.2594214632197305,
+                    "150.0": 0.172947642146487
+                  },
+                  "manufacturer_throw_max_ft": 11.636363636363637,
+                  "manufacturer_data_verification_status": "verified"
+                }
+              },
+              "input_fingerprint": "9e296967f039a46a475379e951042c95c6b655f1c493227aec72f1f91212ced3",
+              "result_fingerprint": "7575f7286377bd4d9997b7a53b5f62e42c412e438670a3a50710908362b7be97",
+              "dependency_status": "CURRENT",
+              "dependency_reason": null,
+              "dependency_revisions": {}
+            },
+            "input_fingerprint": "9e296967f039a46a475379e951042c95c6b655f1c493227aec72f1f91212ced3",
+            "result_fingerprint": "7575f7286377bd4d9997b7a53b5f62e42c412e438670a3a50710908362b7be97",
+            "dependency_status": "CURRENT",
+            "stale_reason": null
+          }
+        ],
+        "room_w_ft": 16.4,
+        "room_l_ft": 16.4,
+        "room_h_ft": 9.8,
+        "type_label": "Circular (CCD)",
+        "max_nc": null,
+        "max_dp": 0.2
+      },
+      "layout": {
+        "state": "valid",
+        "validation_errors": []
+      }
+    }
+  ],
+  "engineering_data": {
+    "unified_dependencies": {
+      "geometry": {
+        "kind": "geometry",
+        "status": "NOT_CHECKED",
+        "revision": 0,
+        "input_fingerprint": null,
+        "result_fingerprint": null,
+        "reason": null,
+        "upstream": {}
+      },
+      "hap": {
+        "kind": "hap",
+        "status": "NOT_CHECKED",
+        "revision": 0,
+        "input_fingerprint": null,
+        "result_fingerprint": null,
+        "reason": null,
+        "upstream": {}
+      },
+      "approval": {
+        "kind": "approval",
+        "status": "NOT_CHECKED",
+        "revision": 0,
+        "input_fingerprint": null,
+        "result_fingerprint": null,
+        "reason": null,
+        "upstream": {}
+      },
+      "equipment": {
+        "kind": "equipment",
+        "status": "CURRENT",
+        "revision": 2,
+        "input_fingerprint": "1a70ebbe2c26169770cd5437d11b8d0d1077d44eb8f0651587b656a1bda9cc0b",
+        "result_fingerprint": "c218ca494f34a8239c49733bbe9053ea27f446ff61647ba662e4b96cd104433e",
+        "reason": null,
+        "upstream": {}
+      },
+      "diffuser": {
+        "kind": "diffuser",
+        "status": "CURRENT",
+        "revision": 5,
+        "input_fingerprint": "df468e4791e7f0ee28d453c5901657c2b03ffffff4afb77ec58e6005869253b4",
+        "result_fingerprint": "df468e4791e7f0ee28d453c5901657c2b03ffffff4afb77ec58e6005869253b4",
+        "reason": null,
+        "upstream": {
+          "equipment": 2
+        }
+      },
+      "duct": {
+        "kind": "duct",
+        "status": "STALE",
+        "revision": 0,
+        "input_fingerprint": null,
+        "result_fingerprint": null,
+        "reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+        "upstream": {
+          "equipment": 2,
+          "diffuser": 5
+        }
+      },
+      "report": {
+        "kind": "report",
+        "status": "STALE",
+        "revision": 0,
+        "input_fingerprint": null,
+        "result_fingerprint": null,
+        "reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+        "upstream": {
+          "equipment": 2,
+          "diffuser": 5
+        }
+      }
+    },
+    "unified_room_registry": {
+      "contract": "project-room-registry/v1",
+      "rooms": [
+        {
+          "project_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "system_id": "SYS-1",
+          "name": "Room One",
+          "exterior_polygon_m": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              5.0,
+              0.0
+            ],
+            [
+              5.0,
+              5.0
+            ],
+            [
+              0.0,
+              5.0
+            ]
+          ],
+          "interior_holes_m": [],
+          "area_m2": 25.0,
+          "perimeter_m": 20.0,
+          "ceiling_height_m": null,
+          "source": "CADViewer",
+          "source_drawing": "p.dxf",
+          "source_identifiers": {
+            "handle": "R1"
+          },
+          "source_layers": [],
+          "geometry_revision": 0,
+          "metadata": {},
+          "validation_status": "valid",
+          "downstream_placement_supported": true,
+          "relationship": {
+            "source_mappings": {
+              "cad": {
+                "source_id": "R1",
+                "source_name": "Room One",
+                "status": "accepted",
+                "geometry_revision": 0,
+                "mapping_revision": 1,
+                "source_drawing": "p.dxf"
+              },
+              "hap": {
+                "source_id": "HAP-1",
+                "source_name": "Room One",
+                "source_system_id": "SYS-1",
+                "status": "confirmed",
+                "confidence": 0.0,
+                "reasons": [],
+                "geometry_revision": 0,
+                "actor": "R",
+                "reason": "M",
+                "confirmed_at_utc": "2026-12-23T14:48:07.597014+00:00",
+                "mapping_revision": 1
+              }
+            },
+            "engineering": {
+              "room_id": "HAP-1",
+              "room_name": "Room One",
+              "system_id": "SYS-1",
+              "zone_id": null,
+              "floor": null,
+              "area_m2": null,
+              "volume_m3": null,
+              "ceiling_height_m": null,
+              "loads": {
+                "sensible_cooling_w": null,
+                "latent_cooling_w": null,
+                "total_cooling_w": null,
+                "heating_w": null
+              },
+              "airflow": {
+                "supply_m3_s": null,
+                "outdoor_m3_s": null
+              },
+              "occupancy": null,
+              "lighting_w": null,
+              "equipment_w": null,
+              "design_conditions": {
+                "outdoor_db_c": null,
+                "outdoor_wb_c": null,
+                "indoor_db_c": null,
+                "indoor_rh_percent": null
+              },
+              "source_report": null,
+              "source_sections": [],
+              "extraction_metadata": {},
+              "validation_status": "passed",
+              "validation_messages": [],
+              "geometry_revision": 0
+            },
+            "designer": null,
+            "provenance": [
+              {
+                "source": "CAD",
+                "source_id": "R1",
+                "source_name": "Room One",
+                "drawing": "p.dxf",
+                "geometry_revision": 0
+              },
+              {
+                "source": "HAP",
+                "source_id": "HAP-1",
+                "source_name": "Room One",
+                "actor": "R",
+                "reason": "M",
+                "at_utc": "2026-12-23T14:48:07.597059+00:00",
+                "engineering": {
+                  "room_id": "HAP-1",
+                  "room_name": "Room One",
+                  "system_id": "SYS-1",
+                  "zone_id": null,
+                  "floor": null,
+                  "area_m2": null,
+                  "volume_m3": null,
+                  "ceiling_height_m": null,
+                  "loads": {
+                    "sensible_cooling_w": null,
+                    "latent_cooling_w": null,
+                    "total_cooling_w": null,
+                    "heating_w": null
+                  },
+                  "airflow": {
+                    "supply_m3_s": null,
+                    "outdoor_m3_s": null
+                  },
+                  "occupancy": null,
+                  "lighting_w": null,
+                  "equipment_w": null,
+                  "design_conditions": {
+                    "outdoor_db_c": null,
+                    "outdoor_wb_c": null,
+                    "indoor_db_c": null,
+                    "indoor_rh_percent": null
+                  },
+                  "source_report": null,
+                  "source_sections": [],
+                  "extraction_metadata": {},
+                  "validation_status": "passed",
+                  "validation_messages": []
+                }
+              }
+            ],
+            "approval": {
+              "state": "APPROVED",
+              "history": [
+                {
+                  "state": "APPROVED",
+                  "actor": "R",
+                  "reason": "A",
+                  "at_utc": "2026-12-23T14:48:07.597920+00:00"
+                }
+              ]
+            },
+            "stale_reasons": [],
+            "engineering_revision": 0,
+            "designer_revision": 0,
+            "mapping_revision": 1,
+            "unified_dependencies": {
+              "geometry": {
+                "kind": "geometry",
+                "status": "CURRENT",
+                "revision": 0,
+                "input_fingerprint": "5b70cf35bc1963c110b689e966af2c1ed1f3879a282702298c11b113a4b65324",
+                "result_fingerprint": "5b70cf35bc1963c110b689e966af2c1ed1f3879a282702298c11b113a4b65324",
+                "reason": null,
+                "upstream": {}
+              },
+              "hap": {
+                "kind": "hap",
+                "status": "CURRENT",
+                "revision": 0,
+                "input_fingerprint": "042d7dfe156ebbe55d886d2525c83c18896b98c909fc1fd70357a00c24202fec",
+                "result_fingerprint": "3da04f747ba12f50fe9a85115eb88ec4678593f8e31afe359c36d899c252cc85",
+                "reason": null,
+                "upstream": {
+                  "geometry": 0
+                }
+              },
+              "approval": {
+                "kind": "approval",
+                "status": "CURRENT",
+                "revision": 1,
+                "input_fingerprint": "e1e819400793ae0f33253fda7a77221de90f9ac38dd62ef5907cb7bb071be7ea",
+                "result_fingerprint": "9cf1f938d4ae2d31d6181c29eb630c5187fe66aa77f2933513e3014423790da9",
+                "reason": null,
+                "upstream": {
+                  "geometry": 0,
+                  "hap": 0
+                }
+              },
+              "equipment": {
+                "kind": "equipment",
+                "status": "CURRENT",
+                "revision": 2,
+                "input_fingerprint": "c218ca494f34a8239c49733bbe9053ea27f446ff61647ba662e4b96cd104433e",
+                "result_fingerprint": "c218ca494f34a8239c49733bbe9053ea27f446ff61647ba662e4b96cd104433e",
+                "reason": null,
+                "upstream": {
+                  "geometry": 0,
+                  "hap": 0,
+                  "approval": 1
+                }
+              },
+              "diffuser": {
+                "kind": "diffuser",
+                "status": "CURRENT",
+                "revision": 5,
+                "input_fingerprint": "4df63663f91ee2b5f890d21ec83de6e44e29c7078245e753418412ad9f3bb608",
+                "result_fingerprint": "c2398366ad2465a171df11afc7ff2ee65c72f3763cc8ad42cb8ef1f4d31c3d39",
+                "reason": null,
+                "upstream": {
+                  "geometry": 0,
+                  "hap": 0,
+                  "approval": 1,
+                  "equipment": 2
+                }
+              },
+              "duct": {
+                "kind": "duct",
+                "status": "STALE",
+                "revision": 0,
+                "input_fingerprint": null,
+                "result_fingerprint": null,
+                "reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+                "upstream": {
+                  "approval": 1,
+                  "equipment": 2,
+                  "diffuser": 5
+                }
+              },
+              "report": {
+                "kind": "report",
+                "status": "STALE",
+                "revision": 0,
+                "input_fingerprint": null,
+                "result_fingerprint": null,
+                "reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+                "upstream": {
+                  "approval": 1,
+                  "equipment": 2,
+                  "diffuser": 5
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "project_components": {
+      "outdoor_units": [
+        {
+          "component_id": "ODU-1",
+          "x_m": 10.0,
+          "y_m": 2.0,
+          "rotation_deg": 0.0,
+          "rotation_verified": false,
+          "width_m": 1.008,
+          "depth_m": 0.962,
+          "height_m": 0.414,
+          "connected_indoor_unit_ids": [
+            "IDU-1"
+          ]
+        }
+      ]
+    },
+    "project_relationships": {
+      "contract": "project-relationships/v1",
+      "project_key": "PROJ-AUDIT",
+      "relationships": [
+        {
+          "relationship_id": "outdoor_indoor_unit:2a6449d75641201c",
+          "relationship_type": "outdoor_indoor_unit",
+          "status": "resolved",
+          "source": "manual",
+          "room_id": null,
+          "indoor_unit_id": "IDU-1",
+          "component_id": "ODU-1",
+          "cad_handle": null,
+          "imported_room_id": null,
+          "source_system_id": null,
+          "system_id": "SYS-1",
+          "network_id": null,
+          "terminal_id": null,
+          "air_terminal_id": null,
+          "air_terminal_kind": null,
+          "node_id": null,
+          "segment_ids": [],
+          "geometry_signature": null,
+          "room_geometry_revision": null,
+          "mapping_revision": null,
+          "import_fingerprint": null,
+          "actor": "user",
+          "reason": "Equipment selection confirmed",
+          "stale_reasons": [],
+          "status_history": [],
+          "metadata": {
+            "project_key": "PROJ-AUDIT"
+          }
+        },
+        {
+          "relationship_id": "room_indoor_unit:151dc63d04f6ed57",
+          "relationship_type": "room_indoor_unit",
+          "status": "resolved",
+          "source": "manual",
+          "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "indoor_unit_id": "IDU-1",
+          "component_id": null,
+          "cad_handle": null,
+          "imported_room_id": null,
+          "source_system_id": null,
+          "system_id": "SYS-1",
+          "network_id": null,
+          "terminal_id": null,
+          "air_terminal_id": null,
+          "air_terminal_kind": null,
+          "node_id": null,
+          "segment_ids": [],
+          "geometry_signature": null,
+          "room_geometry_revision": null,
+          "mapping_revision": null,
+          "import_fingerprint": null,
+          "actor": "user",
+          "reason": "Equipment selection confirmed",
+          "stale_reasons": [],
+          "status_history": [],
+          "metadata": {
+            "project_key": "PROJ-AUDIT"
+          }
+        },
+        {
+          "relationship_id": "room_network:7dfddf244b015a68",
+          "relationship_type": "room_network",
+          "status": "resolved",
+          "source": "manual",
+          "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "indoor_unit_id": null,
+          "component_id": null,
+          "cad_handle": null,
+          "imported_room_id": null,
+          "source_system_id": null,
+          "system_id": "SYS-1",
+          "network_id": "SUP-1",
+          "terminal_id": null,
+          "air_terminal_id": null,
+          "air_terminal_kind": null,
+          "node_id": null,
+          "segment_ids": [],
+          "geometry_signature": null,
+          "room_geometry_revision": null,
+          "mapping_revision": null,
+          "import_fingerprint": null,
+          "actor": "user",
+          "reason": "User explicitly mapped a supply diffuser to a canonical SUPPLY terminal.",
+          "stale_reasons": [],
+          "status_history": [],
+          "metadata": {}
+        },
+        {
+          "relationship_id": "room_terminal:61717c5de5b82c34",
+          "relationship_type": "room_terminal",
+          "status": "resolved",
+          "source": "manual",
+          "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "indoor_unit_id": null,
+          "component_id": null,
+          "cad_handle": null,
+          "imported_room_id": null,
+          "source_system_id": null,
+          "system_id": "SYS-1",
+          "network_id": null,
+          "terminal_id": "TS-1",
+          "air_terminal_id": "DIFF-1",
+          "air_terminal_kind": "diffuser",
+          "node_id": null,
+          "segment_ids": [],
+          "geometry_signature": null,
+          "room_geometry_revision": null,
+          "mapping_revision": null,
+          "import_fingerprint": null,
+          "actor": "user",
+          "reason": "User explicitly mapped a supply diffuser to a canonical SUPPLY terminal.",
+          "stale_reasons": [],
+          "status_history": [],
+          "metadata": {}
+        },
+        {
+          "relationship_id": "terminal_network:c42582b70c59d9d5",
+          "relationship_type": "terminal_network",
+          "status": "resolved",
+          "source": "manual",
+          "room_id": null,
+          "indoor_unit_id": null,
+          "component_id": null,
+          "cad_handle": null,
+          "imported_room_id": null,
+          "source_system_id": null,
+          "system_id": "SYS-1",
+          "network_id": "SUP-1",
+          "terminal_id": "TS-1",
+          "air_terminal_id": null,
+          "air_terminal_kind": null,
+          "node_id": "N1",
+          "segment_ids": [],
+          "geometry_signature": null,
+          "room_geometry_revision": null,
+          "mapping_revision": null,
+          "import_fingerprint": null,
+          "actor": "user",
+          "reason": "User explicitly mapped a supply diffuser to a canonical SUPPLY terminal.",
+          "stale_reasons": [],
+          "status_history": [],
+          "metadata": {}
+        }
+      ],
+      "diagnostics": []
+    },
+    "p4_state": {
+      "airflow_allocations": [
+        {
+          "equipment_id": "EQ-1",
+          "project_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "allocated_airflow": 400.0,
+          "airflow_unit": "CFM",
+          "allocated_airflow_cfm": 400.0,
+          "allocation_source": "user_explicit",
+          "allocation_status": "valid",
+          "system_id": "SYS-1",
+          "project_key": null,
+          "indoor_unit_id": "IDU-1",
+          "confirmed_selection_id": null,
+          "allocation_revision": 1,
+          "room_required_airflow_cfm": null,
+          "provenance": {
+            "conversion_factor_to_cfm": 1.0
+          }
+        }
+      ],
+      "return_terminals": [],
+      "diffuser_results": {
+        "66bd5f85fcd9491e85debcf5c42b7202": {
+          "project_room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+          "system_id": "SYS-1",
+          "equipment_id": "EQ-1",
+          "confirmed_selection_id": "SEL-1",
+          "indoor_unit_id": "IDU-1",
+          "allocation_revision": 1,
+          "room_required_airflow_cfm": null,
+          "equipment_available_airflow_cfm": 992.0,
+          "allocated_room_airflow_cfm": 400.0,
+          "diffuser_design_airflow_cfm": 400.0,
+          "selected_diffuser_rated_airflow_cfm": 430.0,
+          "airflow_unit": "CFM",
+          "airflow_source": "user_explicit",
+          "airflow_provenance": "confirmed_equipment_room_allocation",
+          "placement_ids": [
+            "DIFF-1"
+          ],
+          "physical_placement_count": 1,
+          "placement_quantity_status": "matched",
+          "diffuser_result": {
+            "status": "selected",
+            "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+            "equipment_id": "EQ-1",
+            "catalog_id": "approved_test_diffusers",
+            "catalog_version": "1",
+            "model_id": "CCD-14",
+            "family": "CCD-supply",
+            "quantity": 1,
+            "room_airflow_cfm": 400.0,
+            "equipment_airflow_cfm": 992.0,
+            "airflow_per_diffuser_cfm": 400.0,
+            "catalog_airflow_cfm": 430.0,
+            "neck_size": "14 in diameter",
+            "throw_max_ft": 11.636363636363637,
+            "pressure_drop_inwg": 0.046363636363636364,
+            "nc_numeric": null,
+            "warnings": [
+              "Vendor throw endpoint/terminal-velocity definitions are inconsistent; range endpoints are retained as printed and are not asserted to be T100/T50.",
+              "Optional nc_numeric is unavailable for this request.",
+              "Performance values linearly interpolated between catalog airflow points; estimate only.",
+              "NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated."
+            ],
+            "rejection_reasons": [],
+            "provenance": {
+              "catalog_id": "approved_test_diffusers",
+              "catalog_version": "1",
+              "manufacturer": "Test fixture only",
+              "source_file": null,
+              "source_sha256": null,
+              "printed_page": 6,
+              "verification_status": "verified",
+              "pressure_value_basis": "total",
+              "pressure_source_field": "total_pressure_inwg",
+              "pressure_constraint_basis": "total",
+              "pressure_limit_mode": "hard_limit"
+            },
+            "candidate": {
+              "model_id": "CCD-14",
+              "family": "CCD-supply",
+              "face_shape": "circular",
+              "face_size": "14 in diameter",
+              "neck_shape": "circular",
+              "neck_size": "14 in diameter",
+              "throw_direction": "radial-horizontal",
+              "airflow_cfm": 400.0,
+              "calculator_airflow_cfm": 400.0,
+              "neck_velocity_fpm": 372.72727272727275,
+              "total_pressure_inwg": 0.046363636363636364,
+              "throw_min_ft": 7.454545454545455,
+              "throw_max_ft": 11.636363636363637,
+              "nc_label": "<20",
+              "nc_numeric": null,
+              "sound_power_lwa_db_a": null,
+              "acoustic_basis": "Catalog NC column; room attenuation basis unresolved",
+              "printed_page": 6,
+              "verification_status": "verified",
+              "notes": "Vendor throw endpoint/terminal-velocity definitions are inconsistent; range endpoints are retained as printed and are not asserted to be T100/T50.",
+              "directional_flow_cfm_each": null,
+              "catalog_ak_raw_ft2": null,
+              "calculator_ak_ft2": null,
+              "airflow_basis": "catalog_table_reported",
+              "pressure_basis": "total",
+              "static_pressure_signed_inwg": null,
+              "static_pressure_magnitude_inwg": null,
+              "static_pressure_sign_convention": null,
+              "static_pressure_basis_verified": false,
+              "automatic_selection_approved": true,
+              "family_engine_approved": true,
+              "nc_basis_verified": true,
+              "throw_basis_verified": true,
+              "static_pressure_inwg": null,
+              "project_owner_authorized": false,
+              "authorization_revision": null,
+              "authorization_source": null,
+              "interpolation_approval_policy": "both_bracketing_operating_points_must_be_approved",
+              "nc_upper_bound": null,
+              "nc_interpolation_policy": "maximum_verified_bracket_endpoint",
+              "nc_bracket_values": [
+                null,
+                null
+              ],
+              "curve_bracket_cfm": [
+                320.0,
+                430.0
+              ],
+              "interpolation_fraction": 0.7272727272727273,
+              "interpolation_endpoints": [
+                {
+                  "endpoint_id": "CCD-14@320CFM",
+                  "model_id": "CCD-14",
+                  "airflow_cfm": 320.0,
+                  "source_provenance": {},
+                  "engineering_diagnostics": [],
+                  "pressure_basis": "total",
+                  "airflow_basis": "catalog_table_reported"
+                },
+                {
+                  "endpoint_id": "CCD-14@430CFM",
+                  "model_id": "CCD-14",
+                  "airflow_cfm": 430.0,
+                  "source_provenance": {},
+                  "engineering_diagnostics": [],
+                  "pressure_basis": "total",
+                  "airflow_basis": "catalog_table_reported"
+                }
+              ],
+              "pressure_assessment": {
+                "basis": "total",
+                "mode": "hard_limit",
+                "value_inwg": 0.046363636363636364,
+                "limit_inwg": 0.2,
+                "comparable": true,
+                "compliant": true,
+                "warning": null
+              },
+              "catalog_rated_airflow_cfm": 430.0,
+              "eligibility": {
+                "status": "eligible_with_warnings",
+                "reasons": [],
+                "warnings": [
+                  "Optional nc_numeric is unavailable for this request."
+                ],
+                "manufacturer_verification_status": "verified",
+                "manufacturer_source_approval": "not_established",
+                "catalog_record_eligibility": "eligible",
+                "engineering_applicability": "satisfied_for_requested_fields",
+                "calculation_completeness": "complete_for_request",
+                "record_selection_approval": true,
+                "required_fields": [
+                  "airflow_cfm",
+                  "total_pressure_inwg"
+                ],
+                "missing_fields": [],
+                "invalid_fields": [],
+                "calculation_basis": {
+                  "pressure_basis": "total",
+                  "airflow_basis": "catalog_table_reported"
+                },
+                "source_provenance": {
+                  "source_pdf": null,
+                  "source_pdf_sha256": null,
+                  "source_pdf_page": null,
+                  "source_printed_page": null,
+                  "source_table_id": null,
+                  "source_row_id": null
+                },
+                "product_constraints": [],
+                "authorization_context": {
+                  "authorized": false,
+                  "revision": null
+                },
+                "diagnostic_decisions": []
+              },
+              "air_distribution_screening_alternatives": [
+                {
+                  "model_id": "CCD-14",
+                  "family": "CCD-supply",
+                  "catalog_id": "approved_test_diffusers",
+                  "catalog_version": "1",
+                  "quantity": 1,
+                  "airflow_per_diffuser_cfm": 400.0,
+                  "catalog_rated_airflow_cfm": 430.0,
+                  "screening": {
+                    "model_id": "CCD-14",
+                    "family": "ccd-supply",
+                    "discharge_pattern": "radial-horizontal",
+                    "quantity": 1,
+                    "orientation": null,
+                    "airflow_per_diffuser_cfm": 400.0,
+                    "mounting_height_m": null,
+                    "room_dimensions_m": [
+                      5.0,
+                      5.0
+                    ],
+                    "area_basis": "neck",
+                    "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                    "verification_status": "generic_standard_reference_not_product_verified",
+                    "status": "screened",
+                    "warnings": [
+                      "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                      "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                    ],
+                    "catalog_ceiling_height_limit": {
+                      "status": "mounting_height_unavailable"
+                    },
+                    "catalog_height_airflow_status": "mounting_height_unavailable",
+                    "kc3": 1.1,
+                    "ao_m2": 0.09931466590310954,
+                    "ao_basis": "neck",
+                    "throw_zone3_m_by_terminal_velocity_fpm": {
+                      "50.0": 2.5942146321973047,
+                      "100.0": 1.2971073160986524,
+                      "150.0": 0.864738210732435
+                    },
+                    "throw_zone3_ft_by_terminal_velocity_fpm": {
+                      "50.0": 8.511202861539713,
+                      "100.0": 4.255601430769857,
+                      "150.0": 2.837067620513238
+                    },
+                    "room_span_m": 5.0,
+                    "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                      "50.0": 0.518842926439461,
+                      "100.0": 0.2594214632197305,
+                      "150.0": 0.172947642146487
+                    },
+                    "manufacturer_throw_max_ft": 11.636363636363637,
+                    "manufacturer_data_verification_status": "verified"
+                  },
+                  "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                },
+                {
+                  "model_id": "CCD-12",
+                  "family": "CCD-supply",
+                  "catalog_id": "approved_test_diffusers",
+                  "catalog_version": "1",
+                  "quantity": 1,
+                  "airflow_per_diffuser_cfm": 400.0,
+                  "catalog_rated_airflow_cfm": 470.0,
+                  "screening": {
+                    "model_id": "CCD-12",
+                    "family": "ccd-supply",
+                    "discharge_pattern": "radial-horizontal",
+                    "quantity": 1,
+                    "orientation": null,
+                    "airflow_per_diffuser_cfm": 400.0,
+                    "mounting_height_m": null,
+                    "room_dimensions_m": [
+                      5.0,
+                      5.0
+                    ],
+                    "area_basis": "neck",
+                    "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                    "verification_status": "generic_standard_reference_not_product_verified",
+                    "status": "screened",
+                    "warnings": [
+                      "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                      "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                    ],
+                    "catalog_ceiling_height_limit": {
+                      "status": "mounting_height_unavailable"
+                    },
+                    "catalog_height_airflow_status": "mounting_height_unavailable",
+                    "kc3": 1.1,
+                    "ao_m2": 0.07296587699003966,
+                    "ao_basis": "neck",
+                    "throw_zone3_m_by_terminal_velocity_fpm": {
+                      "50.0": 3.0265837375635227,
+                      "100.0": 1.5132918687817614,
+                      "150.0": 1.0088612458545074
+                    },
+                    "throw_zone3_ft_by_terminal_velocity_fpm": {
+                      "50.0": 9.929736671796334,
+                      "100.0": 4.964868335898167,
+                      "150.0": 3.309912223932111
+                    },
+                    "room_span_m": 5.0,
+                    "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                      "50.0": 0.6053167475127046,
+                      "100.0": 0.3026583737563523,
+                      "150.0": 0.20177224917090147
+                    },
+                    "manufacturer_throw_max_ft": 11.0,
+                    "manufacturer_data_verification_status": "verified"
+                  },
+                  "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                },
+                {
+                  "model_id": "CCD-8",
+                  "family": "CCD-supply",
+                  "catalog_id": "approved_test_diffusers",
+                  "catalog_version": "1",
+                  "quantity": 2,
+                  "airflow_per_diffuser_cfm": 200.0,
+                  "catalog_rated_airflow_cfm": 210.0,
+                  "screening": {
+                    "model_id": "CCD-8",
+                    "family": "ccd-supply",
+                    "discharge_pattern": "radial-horizontal",
+                    "quantity": 2,
+                    "orientation": null,
+                    "airflow_per_diffuser_cfm": 200.0,
+                    "mounting_height_m": null,
+                    "room_dimensions_m": [
+                      5.0,
+                      5.0
+                    ],
+                    "area_basis": "neck",
+                    "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                    "verification_status": "generic_standard_reference_not_product_verified",
+                    "status": "screened",
+                    "warnings": [
+                      "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                      "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                    ],
+                    "catalog_ceiling_height_limit": {
+                      "status": "mounting_height_unavailable"
+                    },
+                    "catalog_height_airflow_status": "mounting_height_unavailable",
+                    "kc3": 1.1,
+                    "ao_m2": 0.03242927866223985,
+                    "ao_basis": "neck",
+                    "throw_zone3_m_by_terminal_velocity_fpm": {
+                      "50.0": 2.269937803172642,
+                      "100.0": 1.134968901586321,
+                      "150.0": 0.7566459343908806
+                    },
+                    "throw_zone3_ft_by_terminal_velocity_fpm": {
+                      "50.0": 7.44730250384725,
+                      "100.0": 3.723651251923625,
+                      "150.0": 2.482434167949083
+                    },
+                    "room_span_m": 5.0,
+                    "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                      "50.0": 0.4539875606345284,
+                      "100.0": 0.2269937803172642,
+                      "150.0": 0.15132918687817612
+                    },
+                    "manufacturer_throw_max_ft": 7.714285714285714,
+                    "manufacturer_data_verification_status": "verified"
+                  },
+                  "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                },
+                {
+                  "model_id": "CCD-10",
+                  "family": "CCD-supply",
+                  "catalog_id": "approved_test_diffusers",
+                  "catalog_version": "1",
+                  "quantity": 2,
+                  "airflow_per_diffuser_cfm": 200.0,
+                  "catalog_rated_airflow_cfm": 220.0,
+                  "screening": {
+                    "model_id": "CCD-10",
+                    "family": "ccd-supply",
+                    "discharge_pattern": "radial-horizontal",
+                    "quantity": 2,
+                    "orientation": null,
+                    "airflow_per_diffuser_cfm": 200.0,
+                    "mounting_height_m": null,
+                    "room_dimensions_m": [
+                      5.0,
+                      5.0
+                    ],
+                    "area_basis": "neck",
+                    "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                    "verification_status": "generic_standard_reference_not_product_verified",
+                    "status": "screened",
+                    "warnings": [
+                      "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                      "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                    ],
+                    "catalog_ceiling_height_limit": {
+                      "status": "mounting_height_unavailable"
+                    },
+                    "catalog_height_airflow_status": "mounting_height_unavailable",
+                    "kc3": 1.1,
+                    "ao_m2": 0.05067074790974978,
+                    "ao_basis": "neck",
+                    "throw_zone3_m_by_terminal_velocity_fpm": {
+                      "50.0": 1.815950242538113,
+                      "100.0": 0.9079751212690566,
+                      "150.0": 0.6053167475127044
+                    },
+                    "throw_zone3_ft_by_terminal_velocity_fpm": {
+                      "50.0": 5.957842003077799,
+                      "100.0": 2.9789210015388994,
+                      "150.0": 1.9859473343592662
+                    },
+                    "room_span_m": 5.0,
+                    "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                      "50.0": 0.3631900485076226,
+                      "100.0": 0.1815950242538113,
+                      "150.0": 0.12106334950254087
+                    },
+                    "manufacturer_throw_max_ft": 7.909090909090909,
+                    "manufacturer_data_verification_status": "verified"
+                  },
+                  "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                },
+                {
+                  "model_id": "CCD-6",
+                  "family": "CCD-supply",
+                  "catalog_id": "approved_test_diffusers",
+                  "catalog_version": "1",
+                  "quantity": 3,
+                  "airflow_per_diffuser_cfm": 133.33333333333334,
+                  "catalog_rated_airflow_cfm": 135.0,
+                  "screening": {
+                    "model_id": "CCD-6",
+                    "family": "ccd-supply",
+                    "discharge_pattern": "radial-horizontal",
+                    "quantity": 3,
+                    "orientation": null,
+                    "airflow_per_diffuser_cfm": 133.33333333333334,
+                    "mounting_height_m": null,
+                    "room_dimensions_m": [
+                      5.0,
+                      5.0
+                    ],
+                    "area_basis": "neck",
+                    "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                    "verification_status": "generic_standard_reference_not_product_verified",
+                    "status": "screened",
+                    "warnings": [
+                      "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                      "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                    ],
+                    "catalog_ceiling_height_limit": {
+                      "status": "mounting_height_unavailable"
+                    },
+                    "catalog_height_airflow_status": "mounting_height_unavailable",
+                    "kc3": 1.1,
+                    "ao_m2": 0.018241469247509915,
+                    "ao_basis": "neck",
+                    "throw_zone3_m_by_terminal_velocity_fpm": {
+                      "50.0": 2.0177224917090157,
+                      "100.0": 1.0088612458545079,
+                      "150.0": 0.6725741639030052
+                    },
+                    "throw_zone3_ft_by_terminal_velocity_fpm": {
+                      "50.0": 6.619824447864224,
+                      "100.0": 3.309912223932112,
+                      "150.0": 2.2066081492880745
+                    },
+                    "room_span_m": 5.0,
+                    "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                      "50.0": 0.40354449834180317,
+                      "100.0": 0.20177224917090159,
+                      "150.0": 0.13451483278060103
+                    },
+                    "manufacturer_throw_max_ft": 6.0,
+                    "manufacturer_data_verification_status": "verified"
+                  },
+                  "selection_rank_basis": "existing catalog score (quantity, capacity margin, pressure, NC, neck); ASHRAE screening is informational and does not alter selection ranking"
+                }
+              ],
+              "air_distribution_screening": {
+                "model_id": "CCD-14",
+                "family": "ccd-supply",
+                "discharge_pattern": "radial-horizontal",
+                "quantity": 1,
+                "orientation": null,
+                "airflow_per_diffuser_cfm": 400.0,
+                "mounting_height_m": null,
+                "room_dimensions_m": [
+                  5.0,
+                  5.0
+                ],
+                "area_basis": "neck",
+                "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+                "verification_status": "generic_standard_reference_not_product_verified",
+                "status": "screened",
+                "warnings": [
+                  "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+                  "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established."
+                ],
+                "catalog_ceiling_height_limit": {
+                  "status": "mounting_height_unavailable"
+                },
+                "catalog_height_airflow_status": "mounting_height_unavailable",
+                "kc3": 1.1,
+                "ao_m2": 0.09931466590310954,
+                "ao_basis": "neck",
+                "throw_zone3_m_by_terminal_velocity_fpm": {
+                  "50.0": 2.5942146321973047,
+                  "100.0": 1.2971073160986524,
+                  "150.0": 0.864738210732435
+                },
+                "throw_zone3_ft_by_terminal_velocity_fpm": {
+                  "50.0": 8.511202861539713,
+                  "100.0": 4.255601430769857,
+                  "150.0": 2.837067620513238
+                },
+                "room_span_m": 5.0,
+                "throw_to_room_span_ratio_by_terminal_velocity_fpm": {
+                  "50.0": 0.518842926439461,
+                  "100.0": 0.2594214632197305,
+                  "150.0": 0.172947642146487
+                },
+                "manufacturer_throw_max_ft": 11.636363636363637,
+                "manufacturer_data_verification_status": "verified"
+              }
+            },
+            "input_fingerprint": "9e296967f039a46a475379e951042c95c6b655f1c493227aec72f1f91212ced3",
+            "result_fingerprint": "7575f7286377bd4d9997b7a53b5f62e42c412e438670a3a50710908362b7be97",
+            "dependency_status": "STALE",
+            "dependency_reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+            "dependency_revisions": {}
+          },
+          "input_fingerprint": "9e296967f039a46a475379e951042c95c6b655f1c493227aec72f1f91212ced3",
+          "result_fingerprint": "7575f7286377bd4d9997b7a53b5f62e42c412e438670a3a50710908362b7be97",
+          "dependency_status": "STALE",
+          "stale_reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network."
+        }
+      },
+      "networks": {
+        "SUP-1": {
+          "system_id": "SYS-1",
+          "network": {
+            "network_id": "SUP-1",
+            "network_type": "SUPPLY",
+            "nodes": [
+              {
+                "node_id": "SRC1",
+                "node_type": "SOURCE",
+                "name": null
+              },
+              {
+                "node_id": "N1",
+                "node_type": "TERMINAL",
+                "name": null
+              }
+            ],
+            "segments": [
+              {
+                "segment_id": "SEG1",
+                "start_node_id": "SRC1",
+                "end_node_id": "N1",
+                "length_ft": 20.0,
+                "airflow_cfm": null,
+                "width_in": null,
+                "height_in": null,
+                "fitting_k": 0.0,
+                "duct_shape": "RECTANGULAR",
+                "diameter_in": null,
+                "fitting_catalog": null
+              }
+            ],
+            "terminals": [
+              {
+                "terminal_id": "TS-1",
+                "node_id": "N1",
+                "required_airflow_cfm": 400.0,
+                "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+                "pressure_loss_inwg": null
+              }
+            ],
+            "source_node_id": "SRC1",
+            "source_airflow_cfm": 400.0,
+            "sink_node_id": null
+          },
+          "result_snapshot": {
+            "network_id": "SUP-1",
+            "network_type": "SUPPLY",
+            "system_id": "SYS-1",
+            "input_fingerprint": "fp-in",
+            "result_fingerprint": "fp-out",
+            "dependency_status": "STALE",
+            "stale_reason": "Supply diffuser 'DIFF-1' was explicitly mapped to SUP-1/TS-1; recalculate the SUPPLY network.",
+            "mapped_room_ids": [],
+            "terminal_mappings": []
+          }
+        }
+      }
+    }
+  },
+  "selections": [
+    {
+      "schema_version": 2,
+      "selection_id": "SEL-1",
+      "room_id": "66bd5f85fcd9491e85debcf5c42b7202",
+      "room_name": "66bd5f85fcd9491e85debcf5c42b7202",
+      "system_id": "SYS-1",
+      "quantity": 1,
+      "catalog_id": "qdmt",
+      "catalog_version": "1",
+      "catalog_name": "QDMT",
+      "catalog_sha256": "sha",
+      "manufacturer": "Carrier",
+      "model": "53QDMT60-518",
+      "equipment_id": "EQ-1",
+      "category": "duct_split",
+      "required_total_capacity_btuh": 24000.0,
+      "required_sensible_capacity_btuh": 18000.0,
+      "required_heating_capacity_btuh": null,
+      "required_airflow_cfm": 992.0,
+      "catalog_total_capacity_btuh": 45920.0,
+      "catalog_sensible_capacity_btuh": 36075.0,
+      "catalog_airflow_cfm": 992.0,
+      "catalog_max_esp_inwg": 0.4,
+      "available_esp_inwg": 0.25,
+      "status": "compatible",
+      "warnings": [],
+      "ranking_explanation": "ok",
+      "policy_version": "phase3-policy-1",
+      "confirmed_at_utc": "2026-12-08T00:00:00Z",
+      "confirmed_by": "user",
+      "design_conditions": {},
+      "configuration": {},
+      "provenance": {},
+      "available_esp_provenance": {},
+      "required_esp_provenance": {},
+      "requirement_snapshot": {},
+      "catalog_record": {},
+      "input_fingerprint": null,
+      "result_fingerprint": null,
+      "dependency_status": "CURRENT",
+      "dependency_reason": null,
+      "dependency_revisions": {}
+    }
+  ]
+}
