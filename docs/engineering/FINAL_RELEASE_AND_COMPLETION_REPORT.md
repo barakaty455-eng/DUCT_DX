@@ -7,8 +7,7 @@
 push time (`git ls-remote origin refs/heads/main`).
 
 > This report, and the audit documents that accompany it, are documentation-only commits placed
-> **on top of** the application release. The live remote tip therefore advances past `26a90d4`
-> (it is `feed58f` at the time of this update, with this refresh committed on top);
+> **on top of** the application release. The live remote tip therefore advances past `26a90d4`;
 > read it with `git rev-parse origin/main`. No source code changes accompany these documents.
 
 ---
@@ -47,7 +46,7 @@ push time (`git ls-remote origin refs/heads/main`).
 ## 3. Repository state at release
 
 - **Branch:** `main`
-- **HEAD:** `26a90d463bb556547e64ecafc83bb03036cf83fd` at release; documentation-only commits (`26a90d4..feed58f` + this refresh) on top — live tip is `feed58f` (read with `git rev-parse origin/main`).
+- **HEAD:** `26a90d463bb556547e64ecafc83bb03036cf83fd` at release; documentation-only commits sit on top (read the live tip with `git rev-parse origin/main`).
 - **Tracked working tree:** clean apart from one deliberately-uncommitted stray file (`G13.csv`,
   a test-run artifact — see §8). No tracked file is modified.
 - **Commits released:** 24 commits from the previous remote tip `5840490` to `26a90d4`, including
