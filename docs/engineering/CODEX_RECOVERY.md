@@ -118,3 +118,18 @@ Diffuser UI full suites passed on 3.11.9 and 3.12.8 with 2203 passed,
 
 Independent sizing full suites passed on 3.11.9 and 3.12.8 with 2204 passed,
 5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-round-ui-VERSION.log`.
+
+## Project Networks reporting
+
+- Independent round sizing pushed as
+  `1e441041ac1a4f510121190c193242cfd7b8b9ae`; remote verified.
+- Added a terminal balancing table and Export Report for current validated
+  project networks. Exports reuse the standard report writers and stored
+  segment, fitting, critical-path, fan and balancing evidence. Stale
+  results cannot be exported.
+- Focused report/workspace tests passed 17 tests. Inspected
+  `/tmp/ductdx-network-balancing-1366.png` at 1366×768.
+- Full-suite validation is next.
+
+Project Networks report full suites passed on 3.11.9 and 3.12.8 with 2205
+passed, 5 skipped, 1 warning each, exit 0.

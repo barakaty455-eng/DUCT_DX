@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from .orchestrator import EngineeringCalculationResult, to_primitive
@@ -19,6 +20,92 @@ ENGINEERING_SCOPE_NOTICE = (
     "or a nonlinear airflow-balancing solution. Engineer review against the "
     "project criteria and adopted standards is required before construction."
 )
+
+
+def project_network_balancing_table(entry: Mapping) -> tuple[tuple[str, ...], list[tuple]]:
+    """Report stored fixed-flow requirements without recalculating or filling gaps."""
+    snapshot = entry.get("result_snapshot")
+    if not isinstance(snapshot, Mapping):
+        raise ValueError("No project network result is available.")
+    result = snapshot.get("network_result") or {}
+    validation = result.get("validation") or {}
+    if (
+        snapshot.get("dependency_status") != "CURRENT"
+        or not snapshot.get("input_fingerprint")
+        or not snapshot.get("result_fingerprint")
+        or result.get("calculation_status") not in {"COMPLETE", "COMPLETE_WITH_WARNINGS"}
+        or validation.get("is_valid") is not True
+    ):
+        raise ValueError("Recalculate the current validated network before exporting.")
+    balancing = snapshot.get("pressure_balancing") or {}
+    headers = (
+        "Network", "Terminal", "Path segments", "Current loss (in.w.g.)",
+        "Additional loss (in.w.g.)", "Equalized loss (in.w.g.)", "Critical",
+        "Balancing status", "Input fingerprint", "Result fingerprint",
+    )
+    rows = []
+    for item in balancing.get("terminal_requirements") or ():
+        rows.append((
+            snapshot.get("network_id"), item.get("terminal_id"),
+            ", ".join(item.get("segment_ids") or ()),
+            item.get("current_path_loss_inwg"), item.get("required_additional_loss_inwg"),
+            item.get("equalized_path_loss_inwg"), item.get("is_critical"),
+            balancing.get("status") or "UNAVAILABLE",
+            snapshot["input_fingerprint"], snapshot["result_fingerprint"],
+        ))
+    return headers, rows
+
+
+def export_project_network_report(entry: Mapping, path: str | Path) -> Path:
+    """Export stored network, fitting, critical-path and balancing evidence."""
+    from exporters import export_table
+
+    _, balancing_rows = project_network_balancing_table(entry)
+    snapshot = entry["result_snapshot"]
+    network = snapshot["network_result"]
+    rows = [(
+        "Network", network.get("network_id"), network.get("calculated_airflow_cfm"),
+        None, None, None,
+        f"{network.get('calculation_status')}; input={snapshot['input_fingerprint']}; "
+        f"result={snapshot['result_fingerprint']}", None,
+    )]
+    for segment in network.get("segments") or ():
+        sizing = segment.get("sizing_result") or {}
+        rows.append((
+            "Duct segment", segment.get("segment_id"), segment.get("calculated_airflow_cfm"),
+            sizing.get("straight_friction_loss_inwg"), sizing.get("fitting_loss_inwg"),
+            sizing.get("total_modeled_loss_inwg"), segment.get("validation_status"), None,
+        ))
+    for fitting in snapshot.get("fitting_results") or ():
+        rows.append((
+            "Typed fitting (included in segment)", fitting.get("fitting_id"), None,
+            None, None, None, json.dumps(fitting, ensure_ascii=False, sort_keys=True), None,
+        ))
+    critical = snapshot.get("critical_path") or {}
+    if critical:
+        rows.append((
+            "Critical path", critical.get("critical_terminal_id"), None, None, None,
+            critical.get("critical_path_pressure_loss_inwg"), critical.get("status"), None,
+        ))
+    for row in balancing_rows:
+        rows.append(("Balancing requirement", row[1], None, None, None, row[4],
+                     f"{row[7]}; current={row[3]}; equalized={row[5]}; "
+                     f"critical={row[6]}; path={row[2]}", None))
+    fan = snapshot.get("fan_result") or {}
+    if fan:
+        rows.append(("Fan pressure", fan.get("fan_id"), fan.get("design_airflow_cfm"),
+                     None, None, fan.get("fan_total_pressure_inwg"), fan.get("status"), None))
+    destination = Path(path)
+    extension = destination.suffix.lower().lstrip(".")
+    if extension not in {"csv", "xlsx", "pdf", "html", "json", "md"}:
+        raise ValueError("Choose CSV, XLSX, PDF, HTML, JSON, or Markdown.")
+    export_table(
+        str(destination), extension, HEADERS, rows,
+        "Stored fixed-design-flow balancing requirements. These are not damper "
+        "settings or a field-balancing solution. " + ENGINEERING_SCOPE_NOTICE,
+        title="Duct DX Project Network Report",
+    )
+    return destination
 
 
 HEADERS = (

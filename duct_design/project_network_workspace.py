@@ -8,18 +8,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
+    QFileDialog,
     QGroupBox,
+    QHeaderView,
     QInputDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -77,6 +82,9 @@ class ProjectNetworkWorkspace(QWidget):
         self.recalculate_network_button.setEnabled(False)
         self.recalculate_network_button.clicked.connect(self._recalculate_selected_network)
         actions.addWidget(self.recalculate_network_button)
+        actions.addStretch()
+        root.addLayout(actions)
+        actions = QHBoxLayout()
         self.edit_fittings_button = QPushButton("Edit Fitting Inputs")
         self.edit_fittings_button.setObjectName("editProjectNetworkFittingsButton")
         self.edit_fittings_button.setEnabled(False)
@@ -91,6 +99,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.edit_allocations_button.setObjectName("manageRoomAirflowAllocationsButton")
         self.edit_allocations_button.clicked.connect(self.airflow_allocation_edit_requested.emit)
         actions.addWidget(self.edit_allocations_button)
+        self.export_report_button = QPushButton("Export Report")
+        self.export_report_button.setObjectName("exportProjectNetworkReportButton")
+        self.export_report_button.setEnabled(False)
+        self.export_report_button.clicked.connect(self._export_selected_report)
+        actions.addWidget(self.export_report_button)
         actions.addStretch()
         root.addLayout(actions)
 
@@ -100,6 +113,7 @@ class ProjectNetworkWorkspace(QWidget):
         self.network_tree.setObjectName("projectNetworkTree")
         self.network_tree.setHeaderLabels(["Project network topology", "State"])
         self.network_tree.setMinimumWidth(360)
+        self.network_tree.setMaximumHeight(160)
         self.network_tree.currentItemChanged.connect(self._show_item_details)
         content.addWidget(self.network_tree, 1)
 
@@ -108,10 +122,29 @@ class ProjectNetworkWorkspace(QWidget):
         self.details = QPlainTextEdit()
         self.details.setObjectName("projectNetworkDetails")
         self.details.setReadOnly(True)
+        self.details.setMaximumHeight(160)
         self.details.setPlaceholderText("Select a project network or topology item.")
         details_layout.addWidget(self.details)
         content.addWidget(details_group, 2)
         root.addLayout(content, 1)
+
+        balancing_group = QGroupBox("Terminal balancing requirements")
+        balancing_layout = QVBoxLayout(balancing_group)
+        self.balancing_table = QTableWidget(0, 6)
+        self.balancing_table.setObjectName("projectTerminalBalancingTable")
+        self.balancing_table.setHorizontalHeaderLabels([
+            "Terminal", "Path", "Current (in.w.g.)", "Additional (in.w.g.)",
+            "Equalized (in.w.g.)", "Critical",
+        ])
+        self.balancing_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.balancing_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.balancing_table.setMaximumHeight(160)
+        balancing_layout.addWidget(self.balancing_table)
+        self.balancing_status = QLabel(
+            "Select a current network to view fixed-flow balancing requirements.")
+        self.balancing_status.setWordWrap(True)
+        balancing_layout.addWidget(self.balancing_status)
+        root.addWidget(balancing_group)
 
         self.summary_label = QLabel("No canonical P4 networks are saved in this project.")
         self.summary_label.setObjectName("projectNetworkSummary")
@@ -225,6 +258,8 @@ class ProjectNetworkWorkspace(QWidget):
             if isinstance(row, Mapping) or hasattr(row, "to_dict")
         )
         self.network_tree.clear()
+        self.balancing_table.setRowCount(0)
+        self.export_report_button.setEnabled(False)
         self._item_details.clear()
         self.edit_fittings_button.setEnabled(False)
 
@@ -713,6 +748,7 @@ class ProjectNetworkWorkspace(QWidget):
         return "\n".join(lines)
 
     def _show_item_details(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None) -> None:
+        self._update_balancing_view(current)
         if current is None:
             self.details.clear()
             self.edit_return_button.setEnabled(False)
@@ -746,6 +782,59 @@ class ProjectNetworkWorkspace(QWidget):
             and bool(payload.get("return_grille_id"))
             and bool(self._available_return_mapping_choices(payload))
         )
+
+    def _selected_network_entry(self, item=None):
+        item = item or self.network_tree.currentItem()
+        while item is not None:
+            network_id = item.data(0, Qt.UserRole + 2)
+            if network_id:
+                return self._mapping(
+                    self._mapping(self._network_state.get("networks")).get(network_id))
+            item = item.parent()
+        return {}
+
+    def _update_balancing_view(self, item):
+        from .reporting import project_network_balancing_table
+
+        self.balancing_table.setRowCount(0)
+        self.export_report_button.setEnabled(False)
+        entry = self._selected_network_entry(item) if item is not None else {}
+        try:
+            _, rows = project_network_balancing_table(entry)
+        except ValueError:
+            self.balancing_status.setText(
+                "Select a current validated network to view balancing requirements.")
+            return
+        self.balancing_table.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            values = (row[1], row[2], row[3], row[4], row[5], row[6])
+            for column, value in enumerate(values):
+                text = "Unavailable" if value is None else (
+                    "Yes" if value is True else "No" if value is False else str(value))
+                self.balancing_table.setItem(index, column, QTableWidgetItem(text))
+        self.balancing_status.setText(
+            "Fixed-flow additional loss requirements. These are not damper settings.")
+        self.export_report_button.setEnabled(bool(rows))
+
+    def _export_selected_report(self):
+        from .reporting import export_project_network_report
+
+        entry = self._selected_network_entry()
+        if not entry:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Project Network Report", "network-balancing.csv",
+            "CSV (*.csv);;Excel (*.xlsx);;PDF (*.pdf);;Markdown (*.md);;JSON (*.json)")
+        if not path:
+            return
+        if not Path(path).suffix:
+            path += ".csv"
+        try:
+            destination = export_project_network_report(entry, path)
+        except (OSError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Report export blocked", str(exc))
+            return
+        self.balancing_status.setText(f"Report exported to {destination}")
 
     def _confirm_selected_relationship(self) -> None:
         item = self.network_tree.currentItem()
