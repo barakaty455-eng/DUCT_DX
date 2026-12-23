@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from diffuser_catalog_records import (
     ceiling_selection_limits,
     cfm_balance_issue,
@@ -7,7 +9,9 @@ from diffuser_catalog_records import (
     operating_points,
     validate_operating_points,
 )
-from diffuser_calculator import get_catalog, performance
+from diffuser_calculator import (
+    calculate_performance, get_catalog, performance, rank_options,
+)
 
 
 def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
@@ -202,3 +206,27 @@ def test_performance_exposes_clamping_warning_beyond_catalog_range():
     assert result.warning is not None
     assert "outside catalog table" in result.warning
     assert "not extrapolated" in result.warning
+
+
+def test_catalog_performance_boundaries_and_ranking_do_not_extrapolate():
+    diffuser = next(item for item in get_catalog("ccd") if item.neck_dia_inch == 10)
+
+    minimum = performance(diffuser, diffuser.v[0] * diffuser.neck_area_ft2)
+    maximum = performance(diffuser, diffuser.v[-1] * diffuser.neck_area_ft2)
+    assert minimum.in_range
+    assert maximum.in_range
+    assert minimum.pt == diffuser.pt[0]
+    assert maximum.pt == diffuser.pt[-1]
+
+    below = performance(diffuser, diffuser.v[0] * diffuser.neck_area_ft2 - 0.01)
+    above = performance(diffuser, diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01)
+    assert not below.in_range and below.warning
+    assert not above.in_range and above.warning
+    with pytest.raises(ValueError, match="outside catalog table"):
+        calculate_performance(
+            diffuser, diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01)
+
+    assert rank_options(
+        diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01,
+        catalog=[diffuser], max_qty=1, top=1
+    ) == []

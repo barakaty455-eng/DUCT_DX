@@ -872,6 +872,8 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
 def calculate_performance(d: DiffuserModel, q_actual: float):
     """Backward-compatible: (ΔP, T100, T50, NC)."""
     p = performance(d, q_actual)
+    if not p.in_range:
+        raise ValueError(p.warning or "Airflow is outside the diffuser catalog range.")
     return (round(p.pt, 4), round(p.t100, 1), round(p.t50, 1),
             round(p.nc, 1) if p.nc is not None else None)
 
@@ -2263,7 +2265,10 @@ def rank_options(total_cfm: float, application: str = "office_priv",
         for n in range(qty_lo, qty_hi + 1):
             q = total_cfm / n
             v = q / d.neck_area_ft2
-            if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
+            # Catalog performance is only defined on the published operating
+            # interval. Quantity search can find another valid point; it must
+            # never rank an endpoint-clamped out-of-range point as a candidate.
+            if v < d.v[0] or v > d.v[-1]:
                 continue
             c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
                           cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
