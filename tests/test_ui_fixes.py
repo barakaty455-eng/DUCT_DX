@@ -1,4 +1,5 @@
 import os
+import time
 
 import pytest
 
@@ -10,7 +11,26 @@ from PySide6.QtWidgets import QApplication, QScrollArea
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+    yield app
+    # Closing the application may defer until its background QThreads finish.
+    # Drain Qt's queued completion events before the test process exits.
+    windows = [widget for widget in app.topLevelWidgets()
+               if hasattr(widget, "_background_threads")]
+    for window in windows:
+        if not window._shutdown_requested:
+            window.close()
+    deadline = time.monotonic() + 15
+    while any(window._active_threads or window._background_threads for window in windows):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Application workers did not finish during test teardown: " + repr([
+                (type(worker).__name__, worker.isRunning(), worker.isFinished())
+                for window in windows
+                for worker in window._active_threads | window._background_threads
+            ]))
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
 
 
 def test_workflow_navigation_scrolls_without_clipping_labels(qapp):
@@ -326,13 +346,13 @@ def test_all_workflow_pages_and_duct_subtabs_have_vertical_scroll(qapp):
         assert results_scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
 
         tabs = window.duct_design_page.workspace_tabs
-        assert tabs.count() == 3
+        assert tabs.count() == 4
         assert all(
             isinstance(tabs.widget(index), QScrollArea)
             for index in range(tabs.count())
         )
         assert [tabs.tabText(index) for index in range(tabs.count())] == [
-            "Project Networks", "Manual Network (Advanced)", "Independent Sizing",
+            "Project Networks", "Manual Network (Advanced)", "Independent Sizing", "Auto Design",
         ]
     finally:
         window.close()

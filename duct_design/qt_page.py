@@ -132,6 +132,13 @@ class DuctDesignTab(QWidget):
             _scroll_workspace(self.network_workspace), "Manual Network (Advanced)")
         self.workspace_tabs.addTab(
             _scroll_workspace(self.sizing_workspace), "Independent Sizing")
+        placeholder = QWidget()
+        placeholder_layout = QVBoxLayout(placeholder)
+        placeholder_layout.addWidget(QLabel(
+            "Automatic routing requires the application's current CAD and project context."))
+        placeholder_layout.addStretch()
+        self.auto_design_scroll = _scroll_workspace(placeholder)
+        self.workspace_tabs.addTab(self.auto_design_scroll, "Auto Design")
         title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
@@ -413,6 +420,11 @@ class DuctDesignTab(QWidget):
         self._sizing_mode_changed()
         self._sizing_shape_changed()
         self._roughness_material_changed(self.roughness_material_combo.currentText())
+
+    def set_auto_design_workspace(self, workspace: QWidget) -> None:
+        """Host the CAD routing controls without duplicating their controller."""
+        self.auto_design_scroll.setWidget(workspace)
+        workspace.show()
 
     @staticmethod
     def _number(minimum: float, maximum: float, decimals: int, value: float, suffix: str) -> QDoubleSpinBox:

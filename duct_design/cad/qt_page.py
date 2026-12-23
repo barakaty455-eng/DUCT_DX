@@ -488,7 +488,9 @@ class CadIntegrationPage(QWidget):
         self.relationship_diagnostics = RelationshipDiagnosticsPanel(self)
         layout.addWidget(self.relationship_diagnostics)
 
-        p6_group = QGroupBox("P6 — Automatic Spatial Duct Routing")
+        p6_group = QGroupBox("P6 — Automatic Spatial Duct Routing", self)
+        self.auto_design_workspace = p6_group
+        p6_group.hide()
         p6_layout = QVBoxLayout(p6_group)
         p6_note = QLabel(
             "Generate 2D supply/return routes from a current project export snapshot. "
@@ -576,7 +578,6 @@ class CadIntegrationPage(QWidget):
         p6_layout.addWidget(self.p6_status)
         self.p6_preview = RoutedDuctPreviewWidget(self)
         p6_layout.addWidget(self.p6_preview)
-        layout.addWidget(p6_group)
         self.mapping_json.textChanged.connect(self._mapping_changed)
 
     def set_relationship_diagnostics_context(

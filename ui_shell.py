@@ -1055,6 +1055,7 @@ def build_shell(app):
     # own their scroll area, so the engineering content remains reachable.
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
+    app.duct_design_page.set_auto_design_workspace(app.cad_page.auto_design_workspace)
     app.cad_page.set_canonical_room_context(
         app.project_room_service,
         system_id_provider=lambda: str(app.diff_sys_combo.currentText() or "").strip(),
@@ -1074,7 +1075,7 @@ def build_shell(app):
             app._on_p6_fitting_package_apply_requested
         )
     # Keep the CAD page reference for signals and persistence while making its
-    # stacked mapping/diagnostic/routing workflows scrollable on smaller displays.
+    # mapping and diagnostic workflows scrollable on smaller displays.
     app.stack.addWidget(_scroll(app.cad_page))
     app.stack.addWidget(_scroll(_build_reports_page(app)))
     body.addWidget(app.stack)

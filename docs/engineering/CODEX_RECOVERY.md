@@ -151,3 +151,19 @@ changes, before Auto Design changes. Python 3.12.8 full suite reported
 2207 passed, 5 skipped, 1 warning, exit 0. Log
 `/tmp/ductdx-fan-only-full.log`. The earlier combined runs terminated
 before their summaries and are not counted as passing.
+
+## Auto Design workspace
+
+- Fan Boundary form pushed as
+  `c10c7fecf2f5c349c4e716210ecc918b12d86aca`; remote verified.
+- Moved the existing P6 routing controls into Duct Design's Auto Design tab.
+  CAD Import retains the same routing controller and current-snapshot gates.
+- Focused Auto Design, routing and runtime tests passed 42 tests.
+  Inspected `/tmp/ductdx-auto-design-1366.png` at 1366×768.
+- Ruff and diff checks passed. Full-suite validation is next.
+
+Auto Design full suites passed on 3.11.9 and 3.12.8 with 2208 passed,
+5 skipped, 1 warning each, exit 0. Logs are
+`/tmp/ductdx-auto-final-3.11.9.log` and
+`/tmp/ductdx-auto-final-3.12.8.log`. Skips require unavailable original
+symbol reference scripts. The warning is the third-party fitz deprecation.
