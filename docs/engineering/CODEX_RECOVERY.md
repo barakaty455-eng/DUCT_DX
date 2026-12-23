@@ -234,7 +234,7 @@ Fetch and remote inspection confirmed main matched.
   `/tmp/DUCT_DX_review/final-py312.log`.
 - `ruff check .` passed. Source-only compileall passed with virtual
   environments, build outputs, books, site-packages, and caches excluded.
-  `git diff --check` passed before this checkpoint update; rerun after it.
+  `git diff --check` passed after the final source and checkpoint edits.
 - G13 visible reproduction gate values while the CAD worker is running:
   `cad_import_present=true`, `source_path_present=true`,
   `cad_import_matches_active_source=true`, `cad_import_targets_meters=true`,
@@ -247,5 +247,6 @@ Fetch and remote inspection confirmed main matched.
   measurements.
 - The 3.11 full run exposed the obsolete hover/current-row expectation;
   after correcting the regression expectation, both full Python suites pass.
-  Latest branch commit remains `14e2419` pending a small regression-test and
-  checkpoint commit. Keep `G13.csv` untracked and unstaged.
+  Commit `c28ff5164c6777a6a75237ce6c250c3fa7f6892a` contains the updated test
+  and checkpoint and is pushed to `origin/fix/review-findings-and-tabs-ui`.
+  Keep `G13.csv` untracked and unstaged.
