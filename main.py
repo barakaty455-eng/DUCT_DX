@@ -1080,6 +1080,9 @@ class App(QMainWindow):
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
+        self.duct_design_page.diffuser_mapping_requested.connect(
+            self._on_p4_diffuser_mapping_requested
+        )
         self.duct_design_page.fitting_inputs_edit_requested.connect(
             self._on_p4_fitting_inputs_edit_requested
         )
@@ -1116,6 +1119,8 @@ class App(QMainWindow):
 
     def _refresh_catalog_verification_status(self):
         """Display catalog provenance after verification in a worker thread."""
+        if getattr(self, "_shutdown_requested", False):
+            return
         if not hasattr(self, "catalog_status_indicator"):
             self.catalog_status_indicator = QPushButton("Catalogs: review")
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
@@ -2743,6 +2748,139 @@ class App(QMainWindow):
         )
         return True
 
+
+    def _on_p4_diffuser_mapping_requested(
+        self,
+        system_id: str,
+        project_room_id: str,
+        placement_id: str,
+        network_id: str,
+        terminal_id: str,
+    ) -> bool:
+        """Explicitly map a canonical Room Designer supply diffuser placement to a SUPPLY terminal."""
+        from copy import deepcopy
+        from duct_design.network import NetworkType
+        from duct_design.orchestrator import network_from_mapping
+        from integration.diffuser_terminal_mapping import (
+            DiffuserTerminalMappingError,
+            map_supply_placement_to_terminal,
+        )
+        from integration.duct_network_integration import DuctNetworkIntegrationError
+        from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+        from integration.project_relationships import RelationshipType
+        from integration.referential_integrity import validate_project_relationships
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            system = str(system_id or "").strip()
+            room = str(project_room_id or "").strip()
+            pid = str(placement_id or "").strip()
+            if not system or not room or not pid:
+                raise ValueError("The supply diffuser mapping request is incomplete.")
+            diffuser_results = next_state.get("diffuser_results")
+            record = diffuser_results.get(room) if isinstance(diffuser_results, dict) else None
+            if not isinstance(record, dict):
+                raise ValueError(
+                    f"No P4 diffuser result is recorded for canonical room {room!r}."
+                )
+            if str(record.get("system_id") or "") != system:
+                raise ValueError("The product diffuser result belongs to a different HVAC system.")
+            if pid not in {str(item) for item in (record.get("placement_ids") or ())}:
+                raise ValueError(
+                    f"Supply placement {pid!r} is not a recorded diffuser placement for "
+                    f"room {room!r}."
+                )
+            for rel in ctx.project_relationships.relationships:
+                if (
+                    rel.relationship_type is RelationshipType.ROOM_TERMINAL
+                    and str(rel.air_terminal_id or "") == pid
+                    and str(
+                        getattr(rel.air_terminal_kind, "value", rel.air_terminal_kind) or ""
+                    ).upper()
+                    == "DIFFUSER"
+                ):
+                    raise ValueError(
+                        "This supply diffuser placement is already mapped to a canonical "
+                        "terminal. Remove the existing mapping before reassigning it."
+                    )
+
+            networks = next_state.get("networks")
+            entry = networks.get(str(network_id)) if isinstance(networks, dict) else None
+            if not isinstance(entry, dict) or not isinstance(entry.get("network"), dict):
+                raise ValueError(f"Canonical network {network_id!r} is unavailable.")
+            if str(entry.get("system_id") or "") != system:
+                raise ValueError("The selected SUPPLY network belongs to a different system.")
+            network = network_from_mapping(entry["network"])
+            if network.network_type is not NetworkType.SUPPLY:
+                raise ValueError("Supply diffusers can only be mapped to a SUPPLY network.")
+
+            map_supply_placement_to_terminal(
+                ctx,
+                system_id=system,
+                project_room_id=room,
+                placement_id=pid,
+                network=network,
+                terminal_id=str(terminal_id),
+            )
+            reason = (
+                f"Supply diffuser {pid!r} was explicitly mapped to {network_id}/{terminal_id}; "
+                "recalculate the SUPPLY network."
+            )
+            invalidate_for_diffuser_change(
+                ctx,
+                next_state,
+                room_id=room,
+                reason=reason,
+                source_value={
+                    "system_id": system,
+                    "placement_id": pid,
+                    "network_id": str(network_id),
+                    "terminal_id": str(terminal_id),
+                },
+            )
+            validation_context = self._relationship_validation_context()
+            validation_context["relationships"] = ctx.project_relationships
+            new_ids = tuple(
+                rel.relationship_id
+                for rel in ctx.project_relationships.relationships
+                if previous_relationships.get(rel.relationship_id) is None
+            )
+            validation_context["relationship_ids"] = new_ids
+            report = validate_project_relationships(**validation_context)
+            if not report.is_valid:
+                raise DuctNetworkIntegrationError(
+                    "Supply diffuser mapping failed project relationship validation: "
+                    + "; ".join(item.message for item in report.errors)
+                )
+        except (
+            DuctNetworkIntegrationError, DiffuserTerminalMappingError, StopIteration,
+            KeyError, TypeError, ValueError, RuntimeError,
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Supply diffuser mapping blocked: {exc}")
+            QMessageBox.warning(self, "Supply Diffuser Mapping Blocked", str(exc))
+            return False
+
+        self.project_relationships = ctx.project_relationships
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Supply diffuser {placement_id} mapped to {network_id}/{terminal_id}. "
+            "The SUPPLY network is STALE and must be recalculated."
+        )
+        return True
 
     def _on_p4_relationship_removal_requested(self, relationship_id: str) -> bool:
         """Remove only a stale CAD ROOM_TERMINAL link whose source entity is gone."""
@@ -4516,6 +4654,8 @@ class App(QMainWindow):
         worker.start()
 
     def search(self):
+        if getattr(self, "_shutdown_requested", False):
+            return
         # ExtractorWorker emits its parsed result before QThread.run() returns.
         # Do not open a second database worker while that thread still owns the
         # extraction lifecycle; run the latest search after its real finished
@@ -6934,6 +7074,11 @@ class App(QMainWindow):
         in the Diffusers page. Blocks every input widget while the
         values are being populated so the per-widget ``valueChanged``
         slots do not trigger eight back-to-back recalculations."""
+        if getattr(self, "_diffuser_auto_active", False):
+            active_token = getattr(self, "_diffuser_auto_current_token", None)
+            if active_token and self.diff_sys_combo.currentText() != active_token[1]:
+                self._cancel_diffuser_auto_selection()
+                return
         self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
         previous_system = getattr(self, "_diffuser_active_system_key", None)
@@ -6945,10 +7090,11 @@ class App(QMainWindow):
             if hasattr(self, "diff_model_name"):
                 self.diff_model_name.setText("Loading diffuser state…")
             if hasattr(self, "diff_metrics_lbl"):
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "Waiting for candidates and metrics for the active system.")
             if hasattr(self, "diff_rationale_lbl"):
-                self.diff_rationale_lbl.setText("")
+                ui_shell.set_diffuser_rationale(self.diff_rationale_lbl, {})
         self._diffuser_active_system_key = sys_name or None
         if not sys_name or sys_name not in self.cart:
             self._clear_diffuser_candidate_choices()
@@ -6956,7 +7102,7 @@ class App(QMainWindow):
         item = self.cart[sys_name]
         from airflow_utils import airflow_summary_text, design_airflow_cfm
         if hasattr(self, "diff_airflow_lbl"):
-            self.diff_airflow_lbl.setText(airflow_summary_text(item))
+            ui_shell.set_result_card(self.diff_airflow_lbl, airflow_summary_text(item))
 
         ds = item.get("diffuser_selection") or {}
         if not recalculate:
@@ -7266,6 +7412,7 @@ class App(QMainWindow):
     def _start_diffuser_worker(self, snapshot, sys_name, replace):
         """Start the single allowed diffuser worker for a prepared snapshot."""
         generation = self._diffuser_generation
+        auto_token = self._diffuser_auto_token_for(sys_name)
         self._diffuser_request_signature = snapshot["input_signature"]
         self._diffuser_calculation_pending = True
         worker = DiffuserLayoutWorker(snapshot)
@@ -7279,11 +7426,14 @@ class App(QMainWindow):
                 and self.diff_sys_combo.currentText() == name
                 and not self._shutdown_requested) else None)
         worker.result_ready.connect(
-            lambda result, token=generation, name=sys_name, replace=replace:
-            self._on_diffuser_worker_done(token, name, result, replace))
+            lambda result, token=generation, name=sys_name, replace=replace,
+            auto_token=auto_token:
+            self._on_diffuser_worker_done(
+                token, name, result, replace, auto_token=auto_token))
         worker.error.connect(
-            lambda message, token=generation, name=sys_name:
-            self._on_diffuser_worker_error(token, name, message))
+            lambda message, token=generation, name=sys_name, auto_token=auto_token:
+            self._on_diffuser_worker_error(
+                token, name, message, auto_token=auto_token))
         worker.start()
 
     def _invalidate_diffuser_fallback(self):
@@ -7414,14 +7564,31 @@ class App(QMainWindow):
                 )
             self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
+            # Canonical Room Designer / CAD Room Studio supply placements drive the P4
+            # selection quantity and are persisted as ``placement_ids`` so the explicit
+            # supply-diffuser -> terminal mapping workflow operates on real placements.
+            # Only the layout whose canonical room matches the allocation is used.
+            cad_room = cart_item.get("cad_room_data") if isinstance(cart_item, dict) else None
+            cad_room_id = (
+                str(cad_room.get("canonical_room_id") or "")
+                if isinstance(cad_room, dict) else ""
+            )
             results = []
             for allocation in target_allocations:
+                placements: list[dict] = []
+                if cad_room_id and cad_room_id == str(allocation.project_room_id):
+                    raw_placements = cad_room.get("diffusers")
+                    if isinstance(raw_placements, (list, tuple)):
+                        placements = [
+                            dict(row) for row in raw_placements if isinstance(row, dict)
+                        ]
                 results.append(run_room_diffuser_selection(
                     context,
                     allocation,
                     all_allocations=all_allocations,
                     room_required_airflow_cfm=(
                         allocation.room_required_airflow_cfm),
+                    diffuser_placements=placements,
                     family=family,
                     max_nc=max_nc,
                     max_pressure_drop_inwg=float(self.diff_max_dp.value()),
@@ -7434,6 +7601,28 @@ class App(QMainWindow):
 
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
+
+        # Reconcile explicit supply mappings against the recalculated placement set so a
+        # moved or deleted diffuser cannot leave a stale ROOM_TERMINAL mapping behind.
+        from integration.diffuser_terminal_mapping import reconcile_placement_mappings
+
+        reconcile_ctx = self._equipment_context()
+        current_placements = {
+            str(room_id): {str(pid) for pid in (rec.get("placement_ids") or ())}
+            for room_id, rec in (self._p4_state.get("diffuser_results") or {}).items()
+            if isinstance(rec, dict)
+        }
+        reconcile_summary = reconcile_placement_mappings(
+            reconcile_ctx,
+            self._p4_state,
+            current_placements_by_room=current_placements,
+        )
+        if reconcile_summary["removed_relationship_ids"]:
+            self.project_relationships = reconcile_ctx.project_relationships
+            self.status.setText(
+                "Stale supply diffuser mappings removed after recalculation: "
+                + ", ".join(reconcile_summary["removed_relationship_ids"])
+            )
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
@@ -7532,7 +7721,8 @@ class App(QMainWindow):
         self.diff_model_name.setText(
             f"P4 catalog selection: {total_quantity} diffuser(s) across "
             f"{len(results)} room(s)")
-        self.diff_metrics_lbl.setText(
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl,
             "<b>P4 allocation-based diffuser selection</b><br>"
             + "<br>".join(room_lines)
             + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
@@ -7564,7 +7754,7 @@ class App(QMainWindow):
         if hasattr(self, "diff_model_name"):
             self.diff_model_name.setText("P4 diffuser selection failed")
         if hasattr(self, "diff_metrics_lbl"):
-            self.diff_metrics_lbl.setText(message)
+            ui_shell.set_result_card(self.diff_metrics_lbl, message)
         if hasattr(self, "diff_apply_fallback_btn"):
             self.diff_apply_fallback_btn.setEnabled(False)
         self.status.setText(f"P4 diffuser calculation blocked for {sys_name}: {message}")
@@ -7574,6 +7764,8 @@ class App(QMainWindow):
     def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
                                     _from_worker=False):
         """Schedule expensive diffuser work, then apply results on the GUI thread."""
+        sys_name = self.diff_sys_combo.currentText()
+        auto_token = self._diffuser_auto_token_for(sys_name)
         if _from_worker:
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
@@ -7583,20 +7775,29 @@ class App(QMainWindow):
             self.diff_model_name.setText(
                 f"Calculating diffusers for {self.diff_sys_combo.currentText()}…")
         if hasattr(self, "diff_metrics_lbl"):
-            self.diff_metrics_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_metrics_lbl,
                 "Candidate metrics are being recalculated for the active system.")
         if hasattr(self, "diff_rationale_lbl"):
-            self.diff_rationale_lbl.setText("")
+            ui_shell.set_diffuser_rationale(self.diff_rationale_lbl, {})
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
             if button is not None:
                 button.setEnabled(False)
-        sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             self._diffuser_calculation_pending = False
+            self._complete_diffuser_auto_system(
+                auto_token, "rejected", "No valid active system is available.")
             return
         p4_handled, p4_result = self._calculate_p4_diffuser_for_system(sys_name)
         if p4_handled:
+            selection = self.cart.get(sys_name, {}).get("diffuser_selection", {})
+            self._complete_diffuser_auto_system(
+                auto_token,
+                "success" if selection.get("success", False) else "p4_rejection",
+                "; ".join(selection.get("errors", []))
+                or selection.get("status", "P4 selection rejected"),
+            )
             return p4_result
         item = self.cart[sys_name]
         try:
@@ -7607,6 +7808,8 @@ class App(QMainWindow):
                 "errors": [str(exc)]}
             self.status.setText(f"Diffuser calculation blocked: {exc}")
             self._render_diffusers_summary_table()
+            self._complete_diffuser_auto_system(
+                auto_token, "approval_rejection", str(exc))
             return
         from airflow_utils import design_airflow_cfm
         from diffuser_calculator import ft_to_m
@@ -7636,13 +7839,13 @@ class App(QMainWindow):
         if (geometry is None or not geometry.is_valid or cfm <= 0):
             result = self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
-            if getattr(self, "_diffuser_auto_active", False):
-                selection = self.cart[sys_name].get("diffuser_selection", {})
-                if not selection.get("success", False):
-                    detail = "; ".join(selection.get("errors", []))
-                    self._diffuser_auto_failures.append(
-                        f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
-                self._auto_select_next_diffuser()
+            selection = self.cart[sys_name].get("diffuser_selection", {})
+            self._complete_diffuser_auto_system(
+                auto_token,
+                "success" if selection.get("success", False) else "invalid_geometry",
+                "; ".join(selection.get("errors", []))
+                or selection.get("status", "Geometry is invalid"),
+            )
             return result
 
         previous = item.get("diffuser_selection") or {}
@@ -7682,41 +7885,71 @@ class App(QMainWindow):
         self._start_diffuser_worker(
             snapshot, sys_name, replace_invalid_saved_layout)
 
-    def _on_diffuser_worker_done(self, generation, sys_name, result, replace):
+    def _on_diffuser_worker_done(
+            self, generation, sys_name, result, replace, *, auto_token=None):
         if self._shutdown_requested:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Application shutdown cancelled the calculation.")
             return
         if generation != getattr(self, "_diffuser_generation", 0):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Calculation result became stale before completion.")
             return
         if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "System changed before the calculation completed.")
             return
         if not isinstance(result, dict) or result.get("input_signature") is None:
+            self._complete_diffuser_auto_system(
+                auto_token, "calculation_error", "Worker returned no valid calculation result.")
             return
         from diffuser_calculator import selection_signatures_match
         if not selection_signatures_match(
                 result.get("input_signature"),
                 getattr(self, "_diffuser_request_signature", None)):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Calculation inputs changed before completion.")
             return
         self._pending_diffuser_result = result
         self._diffuser_calculation_pending = False
-        self._calculate_current_diffuser_sync(
-            replace_invalid_saved_layout=replace, precomputed=result)
-        if getattr(self, "_diffuser_auto_active", False):
-            selection = self.cart[sys_name].get("diffuser_selection", {})
-            if not selection.get("success", False):
-                detail = "; ".join(selection.get("errors", []))
-                self._diffuser_auto_failures.append(
-                    f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
-            self._auto_select_next_diffuser()
+        try:
+            self._calculate_current_diffuser_sync(
+                replace_invalid_saved_layout=replace, precomputed=result)
+        except Exception as exc:
+            self.cart[sys_name]["diffuser_selection"] = {
+                "success": False, "status": "calculation_exception",
+                "errors": [str(exc)],
+            }
+            self.status.setText(
+                f"Diffuser calculation failed for {sys_name}: {exc}")
+            self._complete_diffuser_auto_system(
+                auto_token, "calculation_exception", str(exc))
+            return
+        selection = self.cart[sys_name].get("diffuser_selection", {})
+        self._complete_diffuser_auto_system(
+            auto_token,
+            "success" if selection.get("success", False) else "rejected",
+            "; ".join(selection.get("errors", []))
+            or selection.get("status", "selection failed"),
+        )
 
-    def _on_diffuser_worker_error(self, generation, sys_name, message):
+    def _on_diffuser_worker_error(
+            self, generation, sys_name, message, *, auto_token=None):
         if self._shutdown_requested:
+            self._complete_diffuser_auto_system(auto_token, "cancelled", message)
             return
         if generation != getattr(self, "_diffuser_generation", 0):
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "Worker error belongs to a stale calculation.")
             return
         if sys_name not in self.cart:
+            self._complete_diffuser_auto_system(
+                auto_token, "rejected", "System was removed before calculation completed.")
             return
         system_combo = getattr(self, "diff_sys_combo", None)
         if system_combo is not None and system_combo.currentText() != sys_name:
+            self._complete_diffuser_auto_system(
+                auto_token, "cancelled", "System changed before the calculation completed.")
             return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
@@ -7731,9 +7964,7 @@ class App(QMainWindow):
             self.cart[sys_name]["diffuser_selection"] = {
                 "success": False, "status": "calculation_error", "errors": [message]}
         self.status.setText(f"Diffuser calculation failed for {sys_name}: {message}")
-        if getattr(self, "_diffuser_auto_active", False):
-            self._diffuser_auto_failures.append(f"{sys_name}: {message}")
-            self._auto_select_next_diffuser()
+        self._complete_diffuser_auto_system(auto_token, "worker_error", message)
 
     def _calculate_current_diffuser_sync(self, *, replace_invalid_saved_layout=False,
                                          precomputed=None):
@@ -7844,7 +8075,8 @@ class App(QMainWindow):
         except ValueError as exc:
             item["return_diffuser_selection"] = {
                 "success": False, "error": str(exc), "cfm": return_cfm}
-            self.diff_return_result_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_return_result_lbl,
                 f"<b>Return diffuser:</b> No compliant selection — {exc}")
         else:
             return_data = {
@@ -7865,7 +8097,8 @@ class App(QMainWindow):
                 "<br><b>Review:</b> "
                 + "<br>".join(return_selection.warnings)
                 if return_selection.warnings else "")
-            self.diff_return_result_lbl.setText(
+            ui_shell.set_result_card(
+                self.diff_return_result_lbl,
                 f"<b>Return CCD:</b> {return_selection.quantity} × "
                 f'{return_selection.size_in}" — '
                 f"{return_selection.cfm_each:,.0f} CFM each, "
@@ -8030,7 +8263,8 @@ class App(QMainWindow):
                             retained_positions.append(
                                 (m_to_ft(x_m), m_to_ft(y_m)))
                 self.diff_model_name.setText("Saved diffuser layout needs review")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "<b>Saved diffuser coordinates were not replaced.</b><br>"
                     + "<br>".join(saved_layout_errors))
                 self.diff_apply_fallback_btn.setEnabled(False)
@@ -8279,7 +8513,8 @@ class App(QMainWindow):
                     f"{'Fallback Accepted' if preserve_acceptance else 'Fallback review'}: "
                     f"{layout.placed_quantity} × "
                     f"{fallback_selection.size_label} ({fallback_selection.model})")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     ui_shell.format_fallback_status(selection_data))
                 ui_shell.set_diffuser_rationale(
                     self.diff_rationale_lbl, fallback_selection.rationale)
@@ -8293,7 +8528,8 @@ class App(QMainWindow):
                 item.pop("vcd_selection", None)
                 self.diff_vcd_result_lbl.clear()
                 self.diff_model_name.setText("No feasible diffuser layout")
-                self.diff_metrics_lbl.setText(
+                ui_shell.set_result_card(
+                    self.diff_metrics_lbl,
                     "<b>Placement failed:</b> " + "<br>".join(errors))
                 ui_shell.set_diffuser_rationale(
                     self.diff_rationale_lbl,
@@ -8410,7 +8646,8 @@ class App(QMainWindow):
             f"NC {sel.nc_estimated:.0f} dB"
             if sel.nc_estimated is not None else sel.nc_label
         )
-        self.diff_metrics_lbl.setText(
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl,
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
@@ -8648,7 +8885,8 @@ class App(QMainWindow):
         self.diff_model_name.setText(
             f"Fallback Accepted: {selection['qty']} × "
             f"{selection['size']} ({selection['model']})")
-        self.diff_metrics_lbl.setText(ui_shell.format_fallback_status(selection))
+        ui_shell.set_result_card(
+            self.diff_metrics_lbl, ui_shell.format_fallback_status(selection))
         self._set_diffuser_canvas_data(
             max(float(selection.get("room_w_ft", 1) or 1), 1),
             max(float(selection.get("room_l_ft", 1) or 1), 1), points_ft,
@@ -8667,6 +8905,9 @@ class App(QMainWindow):
 
     def _auto_select_all_diffusers(self):
         """Queue all cart systems and solve them sequentially off the GUI thread."""
+        if getattr(self, "_diffuser_auto_active", False):
+            self._cancel_diffuser_auto_selection()
+            return
         if not self.cart:
             QMessageBox.information(
                 self, "Empty Cart", "No systems in the cart to process."
@@ -8675,15 +8916,61 @@ class App(QMainWindow):
 
         self._diffuser_auto_queue = list(self.cart.keys())
         self._diffuser_auto_failures = []
+        self._diffuser_auto_generation = (
+            getattr(self, "_diffuser_auto_generation", 0) + 1)
+        self._diffuser_auto_sequence = 0
+        self._diffuser_auto_current_token = None
+        self._diffuser_auto_completed_tokens = set()
         self._diffuser_auto_active = True
-        self.diff_auto_btn.setEnabled(False)
+        self.diff_auto_btn.setText("Cancel Auto-Select")
         self._auto_select_next_diffuser()
+
+    def _diffuser_auto_token_for(self, sys_name):
+        token = getattr(self, "_diffuser_auto_current_token", None)
+        return token if (getattr(self, "_diffuser_auto_active", False)
+                         and token is not None and token[1] == sys_name) else None
+
+    def _complete_diffuser_auto_system(self, token, outcome, detail=""):
+        """Record one terminal outcome and advance exactly once for this queue item."""
+        if (token is None or not getattr(self, "_diffuser_auto_active", False)
+                or token != getattr(self, "_diffuser_auto_current_token", None)):
+            return False
+        completed = getattr(self, "_diffuser_auto_completed_tokens", set())
+        if token in completed:
+            return False
+        completed.add(token)
+        self._diffuser_auto_completed_tokens = completed
+        sys_name = token[1]
+        if outcome != "success":
+            self._diffuser_auto_failures.append(
+                f"{sys_name} [{outcome}]: {detail or outcome}")
+        self._diffuser_auto_current_token = None
+        QTimer.singleShot(0, self._auto_select_next_diffuser)
+        return True
+
+    def _cancel_diffuser_auto_selection(self):
+        if not getattr(self, "_diffuser_auto_active", False):
+            return
+        self._diffuser_auto_active = False
+        self._diffuser_auto_generation = (
+            getattr(self, "_diffuser_auto_generation", 0) + 1)
+        self._diffuser_auto_queue = []
+        self._diffuser_auto_current_token = None
+        self._cancel_diffuser_worker()
+        self.diff_auto_btn.setText("⚙️  Auto-Select All Systems")
+        self.diff_auto_btn.setEnabled(True)
+        self.status.setText("Automatic diffuser selection cancelled.")
+        self._on_diffuser_sys_changed(recalculate=False)
 
     def _auto_select_next_diffuser(self):
         if not getattr(self, "_diffuser_auto_active", False):
             return
+        if getattr(self, "_diffuser_auto_current_token", None) is not None:
+            return
         if not self._diffuser_auto_queue:
             self._diffuser_auto_active = False
+            self._diffuser_auto_current_token = None
+            self.diff_auto_btn.setText("⚙️  Auto-Select All Systems")
             self.diff_auto_btn.setEnabled(True)
             self._on_diffuser_sys_changed(recalculate=False)
             failures = self._diffuser_auto_failures
@@ -8696,12 +8983,20 @@ class App(QMainWindow):
                     self, "Completed", "Optimized diffuser selection completed for all systems.")
             return
         sys_name = self._diffuser_auto_queue.pop(0)
+        self._diffuser_auto_sequence += 1
+        token = (self._diffuser_auto_generation, sys_name,
+                 self._diffuser_auto_sequence)
+        self._diffuser_auto_current_token = token
         self.diff_sys_combo.blockSignals(True)
         self.diff_sys_combo.setCurrentText(sys_name)
         self.diff_sys_combo.blockSignals(False)
         self.diff_progress.setText(
             f"{len(self.cart) - len(self._diffuser_auto_queue)}/{len(self.cart)} calculating")
-        self._calculate_current_diffuser()
+        try:
+            self._calculate_current_diffuser()
+        except Exception as exc:
+            self._complete_diffuser_auto_system(
+                token, "calculation_exception", str(exc))
 
     def open_room_registry(self):
         """Review canonical room records and explicit HAP source mappings."""
@@ -8901,6 +9196,7 @@ class App(QMainWindow):
                 system_cfm=cfm,
                 system_name=sys_name,
                 existing_room_data=item.get("cad_room_data"),
+                indoor_unit_id=item.get("indoor_unit_id"),
                 n_target_provider=selected_diffuser,
                 return_spec_provider=selected_return,
                 on_room_identity_resolved=lambda _room: (
@@ -9093,6 +9389,14 @@ class App(QMainWindow):
             if cad_import.path != str(source_path):
                 raise ValueError("The accepted CAD import does not match the selected source path.")
             digest = sha256(source_bytes).hexdigest()
+            imported_digest = str(
+                getattr(workspace_result, "source_sha256", "") or "").strip()
+            if not imported_digest:
+                raise ValueError(
+                    "The accepted CAD workspace has no source fingerprint; reimport the DXF before synchronization.")
+            if imported_digest != digest:
+                raise ValueError(
+                    "The source DXF changed after room geometry was captured; reimport and review it before synchronization.")
             if sha256(source_path.read_bytes()).hexdigest() != digest:
                 raise ValueError("The CAD source changed while it was being imported.")
         except (OSError, RuntimeError, TypeError, ValueError) as exc:

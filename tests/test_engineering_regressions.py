@@ -297,8 +297,11 @@ def test_supported_diffuser_characteristic_length_excludes_unsupported_drop():
     positions = [(8, 5), (12, 5)]
     for kind in ("round", "square", "square3"):
         model = get_catalog(kind)[0]
+        # Keep this geometry-only assertion inside every family's published
+        # operating range: 500 CFM at two terminals exceeds the 6-inch SCD
+        # maximum and would otherwise depend on endpoint-clamped data.
         selected, _ = evaluate_layout(
-            500, positions_ft=positions, room=room, catalog=[model])
+            400, positions_ft=positions, room=room, catalog=[model])
         assert selected.char_L_ft == pytest.approx(2.0)
 
 

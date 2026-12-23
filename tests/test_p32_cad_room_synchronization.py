@@ -17,7 +17,10 @@ from integration.cad_room_synchronization import ceiling_height_from_cad_row
 SQUARE = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0))
 
 
-def request(*mappings, system_id="SYS-1", project_key="project-a", revision="REV-1"):
+def request(
+    *mappings, system_id="SYS-1", project_key="project-a", revision="REV-1",
+    revision_source_room_ids=None, revision_complete=False,
+):
     return CadRoomSynchronization(
         identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", revision, "FP-1"),
         cad_import=CadImport(
@@ -35,6 +38,8 @@ def request(*mappings, system_id="SYS-1", project_key="project-a", revision="REV
             ),
         ),
         system_id=system_id, mappings=tuple(mappings), project_key=project_key,
+        revision_source_room_ids=revision_source_room_ids,
+        revision_complete=revision_complete,
     )
 
 
@@ -226,6 +231,8 @@ def test_valid_same_system_multi_room_sync_and_missing_room_stale_behavior():
         request(
             mapping("CAD-ROOM-1", "ROOM-CANONICAL-1", SQUARE, name="Office A"),
             revision="REV-2",
+            revision_source_room_ids=("CAD-ROOM-1",),
+            revision_complete=True,
         ),
         service,
     )
@@ -239,6 +246,58 @@ def test_valid_same_system_multi_room_sync_and_missing_room_stale_behavior():
     assert rel["source_mappings"]["cad"]["stale_reason"] == "source_room_missing_from_revision"
     assert rel["stale_reasons"]
     assert service.dependency_state("ROOM-CANONICAL-2")["equipment"]["status"] == "STALE"
+
+
+def test_partial_revision_batches_never_infer_deletion_until_manifest_complete():
+    service = ProjectRoomService()
+    polygons = {
+        "CAD-A": SQUARE,
+        "CAD-B": ((6.0, 0.0), (10.0, 0.0), (10.0, 4.0), (6.0, 4.0)),
+        "CAD-C": ((12.0, 0.0), (16.0, 0.0), (16.0, 4.0), (12.0, 4.0)),
+        "CAD-D": ((18.0, 0.0), (22.0, 0.0), (22.0, 4.0), (18.0, 4.0)),
+    }
+
+    def room(source):
+        canonical = f"ROOM-{source[-1]}"
+        handle = "WALL-1" if source == "CAD-A" else "WALL-2"
+        return mapping(source, canonical, polygons[source], name=canonical,
+                       handles=(handle,))
+
+    initial = synchronize_cad_rooms(
+        request(*(room(source) for source in polygons), revision="REV-1",
+                 revision_source_room_ids=tuple(polygons), revision_complete=True),
+        service,
+    )
+    assert initial.stale_room_ids == ()
+
+    first = synchronize_cad_rooms(
+        request(room("CAD-A"), revision="REV-2"), service)
+    assert first.stale_room_ids == ()
+    second = synchronize_cad_rooms(
+        request(room("CAD-B"), revision="REV-2"), service)
+    assert second.stale_room_ids == ()
+    third = synchronize_cad_rooms(
+        request(room("CAD-C"), revision="REV-2",
+                revision_source_room_ids=("CAD-A", "CAD-B", "CAD-C"),
+                revision_complete=True), service)
+
+    assert third.stale_room_ids == ("ROOM-D",)
+    assert service.relationship("ROOM-D")["source_mappings"]["cad"]["status"] == "stale"
+
+
+def test_completed_manifest_is_scoped_to_drawing_and_session():
+    service = ProjectRoomService()
+    synchronize_cad_rooms(request(mapping()), service)
+    other = request(
+        mapping("CAD-NEW", "ROOM-NEW"), revision="REV-2",
+        revision_source_room_ids=("CAD-NEW",), revision_complete=True)
+    other = replace(other, identity=CadDrawingIdentity(
+        "OTHER-DRAWING", "OTHER-SESSION", "REV-2", "FP-2"))
+
+    result = synchronize_cad_rooms(other, service)
+
+    assert result.stale_room_ids == ()
+    assert service.relationship("ROOM-CANONICAL-1")["source_mappings"]["cad"]["status"] == "confirmed"
 
 
 def test_atomic_rollback_when_later_mapping_in_batch_fails():
@@ -442,7 +501,12 @@ def test_cad_synchronization_failure_injection_across_mutation_points(
 
     with pytest.raises(RuntimeError, match=f"injected {failure_point}"):
         synchronize_cad_rooms(
-            request(*mappings_to_send, project_key="project-a", revision="REV-2"),
+            request(
+                *mappings_to_send, project_key="project-a", revision="REV-2",
+                revision_source_room_ids=("CAD-ROOM-1",)
+                if failure_point == "during_stale_invalidation" else None,
+                revision_complete=failure_point == "during_stale_invalidation",
+            ),
             service,
         )
 

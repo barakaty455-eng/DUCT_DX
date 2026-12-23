@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox,
     QVBoxLayout,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
 from .cadviewer_adapter import CadViewerAdapter, UNIT_SCALES
 from .project_room_service import RoomCandidate
 from duct_design.cad.models import CadImport
+import ui_theme
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,27 @@ class CADWorkspaceResult:
 class CADWorkspaceDialog(QDialog):
     """Capture-only wrapper; it never mutates application room state."""
 
+    # Ordered most-upstream gate first so the reported reason is actionable.
+    _ACCEPT_REASON_ORDER = (
+        "cad_import_present", "source_path_present", "drawing_present",
+        "cad_import_matches_active_source", "cad_import_targets_meters",
+        "resolved_units_valid", "selected_row_present", "selected_room",
+        "worker_idle", "import_ready",
+    )
+    _ACCEPT_REASONS = {
+        "cad_import_present": "Import a DXF drawing with the Import DXF button first.",
+        "source_path_present": "Import a DXF drawing with the Import DXF button first.",
+        "drawing_present": "Import a DXF drawing with the Import DXF button first.",
+        "cad_import_matches_active_source": (
+            "The imported DXF no longer matches the active source; import it again."),
+        "cad_import_targets_meters": "Resolve the drawing units to metres before accepting rooms.",
+        "resolved_units_valid": "Resolve the drawing units before accepting rooms.",
+        "selected_row_present": "Select a room row in the table.",
+        "selected_room": "The selected table row is not a supported room.",
+        "worker_idle": "CAD processing is still running; wait for it to finish.",
+        "import_ready": "Finish importing the DXF and resolving its units.",
+    }
+
     def __init__(self, parent=None, *, embedded=False):
         super().__init__(parent)
         self.setWindowTitle("CAD Room Workspace")
@@ -36,6 +59,7 @@ class CADWorkspaceDialog(QDialog):
         self.workspace_result: Optional[CADWorkspaceResult] = None
         self.embedded = embedded
         self._close_pending = False
+        self._accept_waiting_worker = None
         self.adapter = CadViewerAdapter(self)
         # The embedded viewer's Open action bypasses the engineering import
         # adapter (CadImport, units, source fingerprint and provenance).
@@ -72,6 +96,8 @@ class CADWorkspaceDialog(QDialog):
             QDialogButtonBox.NoButton if embedded else QDialogButtonBox.Cancel)
         self.accept_button = self.buttons.addButton("Accept selected rooms", QDialogButtonBox.AcceptRole)
         self.accept_button.setEnabled(False)
+        ui_theme.set_disabled_reason(
+            self.accept_button, self._ACCEPT_REASONS["cad_import_present"])
         self.buttons.rejected.connect(self.reject)
         self.accept_button.clicked.connect(self.accept_workspace)
         layout.addWidget(self.buttons)
@@ -131,29 +157,106 @@ class CADWorkspaceDialog(QDialog):
 
     def _update_accept_state(self):
         """Keep acceptance enabled only when the imported CAD state is usable."""
+        conditions = self._accept_conditions()
+        # Every disabled state explains *why* it is unavailable (tooltip +
+        # accessible description), so a greyed-out button is never a dead end.
+        reason = ui_theme.explain_enabled_state(
+            self.accept_button, conditions, self._ACCEPT_REASONS,
+            self._ACCEPT_REASON_ORDER, enabled=all(conditions.values()))
+        ready = not reason
+        if conditions["selected_room"] and conditions["import_ready"] and not conditions["worker_idle"]:
+            self._schedule_accept_refresh()
+        else:
+            self._accept_waiting_worker = None
+        return ready
+
+    def _accept_conditions(self) -> dict[str, bool]:
+        """Expose each independent acceptance gate for diagnostics and tests."""
         viewer = self.adapter.viewer
         selected_rows = {
             index.row() for index in viewer.table.selectedIndexes()
         }
-        valid_selection = any(
+        selected_room = any(
             0 <= row < len(getattr(viewer, "rooms", ()))
             for row in selected_rows
         )
         import_ready = (
             self.adapter.cad_import is not None
             and bool(self.adapter.source_path)
+            and self._cad_import_matches_active_source()
+            and getattr(self.adapter.cad_import, "target_units", None) == "meters"
             and self.adapter.resolved_units in UNIT_SCALES
             and getattr(viewer, "drawing", None) is not None
         )
-        ready = import_ready and valid_selection and self._busy_worker() is None
-        self.accept_button.setEnabled(bool(ready))
-        return bool(ready)
+        return {
+            "cad_import_present": self.adapter.cad_import is not None,
+            "source_path_present": bool(self.adapter.source_path),
+            "cad_import_matches_active_source": self._cad_import_matches_active_source(),
+            "cad_import_targets_meters": (
+                getattr(self.adapter.cad_import, "target_units", None) == "meters"
+            ),
+            "resolved_units_valid": self.adapter.resolved_units in UNIT_SCALES,
+            "drawing_present": getattr(viewer, "drawing", None) is not None,
+            "selected_row_present": bool(selected_rows),
+            "selected_room": selected_room,
+            "worker_idle": self._busy_worker() is None,
+            "import_ready": bool(import_ready),
+        }
+
+    def _cad_import_matches_active_source(self) -> bool:
+        cad_import = self.adapter.cad_import
+        if cad_import is None or not self.adapter.source_path:
+            return False
+        try:
+            return Path(cad_import.path).resolve() == Path(self.adapter.source_path).resolve()
+        except (AttributeError, OSError, TypeError, ValueError):
+            return False
+
+    def _schedule_accept_refresh(self):
+        """Recheck after a worker exits so transient busy state cannot stick."""
+        worker = self._busy_worker()
+        if worker is None or worker is self._accept_waiting_worker:
+            return
+        finished = getattr(worker, "finished", None)
+        if finished is None:
+            return
+        self._accept_waiting_worker = worker
+        try:
+            finished.connect(self._refresh_accept_after_worker, Qt.ConnectionType.QueuedConnection)
+            # The thread may finish after the running check but before the
+            # signal connection. Recheck after connecting to close that race.
+            if not worker.isRunning():
+                QTimer.singleShot(0, self._refresh_accept_after_worker)
+        except (AttributeError, RuntimeError, TypeError):
+            self._accept_waiting_worker = None
+
+    def _refresh_accept_after_worker(self):
+        self._accept_waiting_worker = None
+        self._update_accept_state()
 
     def accept_workspace(self):
         if not self._update_accept_state():
             QMessageBox.information(
                 self, "CAD import not ready",
                 "Finish importing the DXF, resolve its drawing units, and select at least one room."
+            )
+            return
+        try:
+            current_digest = self.adapter._source_fingerprint(self.adapter.source_path)
+        except (OSError, TypeError, ValueError) as exc:
+            current_digest = None
+            stale_detail = str(exc)
+        else:
+            stale_detail = "the DXF content changed after import"
+        if (not self.adapter.source_sha256
+                or current_digest != self.adapter.source_sha256):
+            self.accept_button.setEnabled(False)
+            self.selection_status.setText(
+                "The imported DXF is stale. Import the current drawing again before accepting rooms.")
+            QMessageBox.warning(
+                self, "CAD import is stale",
+                f"The source drawing no longer matches the geometry shown in CADViewer; "
+                f"acceptance is blocked. {stale_detail}",
             )
             return
         try:

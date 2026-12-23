@@ -8,8 +8,9 @@ import math
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
+import ui_theme
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -444,10 +445,13 @@ class CadIntegrationPage(QWidget):
         layout.addWidget(self.unit_combo)
         self.import_button = QPushButton("Import DXF")
         icons.set_button(self.import_button, "import", role="default")
+        self.import_button.setMinimumWidth(170)
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.import_button.clicked.connect(lambda checked=False: self.import_file())
-        layout.addWidget(self.import_button)
+        # Natural width, left aligned: a full-width banner button dominated the
+        # page and made a single action look like a page-level command bar.
+        layout.addWidget(self.import_button, 0, Qt.AlignLeft)
         self.status = QLabel("No DXF loaded")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -469,17 +473,19 @@ class CadIntegrationPage(QWidget):
         self.build_button = QPushButton("Build and calculate mapped network")
         icons.set_button(self.build_button, "calculate", role="on_primary")
         self.build_button.setObjectName("success")
+        self.build_button.setMinimumWidth(260)
         self.build_button.clicked.connect(self.build_and_calculate)
-        layout.addWidget(self.build_button)
+        layout.addWidget(self.build_button, 0, Qt.AlignLeft)
         self.export_button = QPushButton("Export CAD-derived engineering report")
         icons.set_button(self.export_button, "export", role="default")
+        self.export_button.setMinimumWidth(260)
         self._set_export_available(
             False, "Import a DXF, resolve the mapping, and build a valid network before exporting."
         )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.export_button.clicked.connect(lambda checked=False: self.export_report())
-        layout.addWidget(self.export_button)
+        layout.addWidget(self.export_button, 0, Qt.AlignLeft)
         self.results = QPlainTextEdit()
         self.results.setObjectName("cadEngineeringResults")
         self.results.setReadOnly(True)
@@ -511,17 +517,23 @@ class CadIntegrationPage(QWidget):
         self.p6_route_button.clicked.connect(
             lambda checked=False: self.generate_spatial_routes()
         )
-        self.p6_export_button = QPushButton("Export routed duct DXF")
+        self.p6_export_button = ui_theme.ReasonButton(
+            "Export routed duct DXF",
+            reason="Generate supply / return routes before exporting the routed duct DXF.")
         self.p6_export_button.setEnabled(False)
         self.p6_export_button.clicked.connect(
             lambda checked=False: self.export_spatial_routes()
         )
-        self.p6_schedule_button = QPushButton("Export fitting schedule CSV")
+        self.p6_schedule_button = ui_theme.ReasonButton(
+            "Export fitting schedule CSV",
+            reason="Generate supply / return routes before exporting the fitting schedule.")
         self.p6_schedule_button.setEnabled(False)
         self.p6_schedule_button.clicked.connect(
             lambda checked=False: self.export_fitting_schedule()
         )
-        self.p6_ashrae_button = QPushButton("Review / resolve ASHRAE fittings")
+        self.p6_ashrae_button = ui_theme.ReasonButton(
+            "Review / resolve ASHRAE fittings",
+            reason="Generate routes with a fitting schedule before reviewing ASHRAE fittings.")
         self.p6_ashrae_button.setEnabled(False)
         self.p6_ashrae_button.clicked.connect(
             lambda checked=False: self.review_ashrae_fittings()
@@ -539,7 +551,9 @@ class CadIntegrationPage(QWidget):
             self._update_p6_apply_availability
         )
         p6_apply_actions.addWidget(self.p6_apply_network_combo, 1)
-        self.p6_apply_fittings_button = QPushButton("Apply fitting losses to P4")
+        self.p6_apply_fittings_button = ui_theme.ReasonButton(
+            "Apply fitting losses to P4",
+            reason="Resolve a complete fitting set for a P4-ready network before applying fitting losses.")
         self.p6_apply_fittings_button.setEnabled(False)
         self.p6_apply_fittings_button.clicked.connect(
             lambda checked=False: self.apply_p6_fittings_to_p4()
@@ -564,7 +578,9 @@ class CadIntegrationPage(QWidget):
         self.p6_waypoints.setMaximumHeight(90)
         self.p6_waypoints.setEnabled(False)
         p6_edit_layout.addWidget(self.p6_waypoints)
-        self.p6_apply_edit_button = QPushButton("Apply validated waypoint edit")
+        self.p6_apply_edit_button = ui_theme.ReasonButton(
+            "Apply validated waypoint edit",
+            reason="Select a routed duct segment with a valid waypoint list before applying an edit.")
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_apply_edit_button.clicked.connect(
             lambda checked=False: self.apply_selected_p6_route_edit()
@@ -1237,11 +1253,16 @@ class CadIntegrationPage(QWidget):
         network_id = self.p6_apply_network_combo.currentData()
         if self._p6_package is None or not network_id:
             self.p6_apply_fittings_button.setEnabled(False)
-            self.p6_apply_fittings_button.setToolTip("Resolve a complete fitting schedule before applying fitting losses.")
+            ui_theme.set_disabled_reason(
+                self.p6_apply_fittings_button,
+                "Resolve a complete fitting schedule before applying fitting losses.")
             return
         if str(network_id) not in self._p6_p4_ready_network_ids:
             self.p6_apply_fittings_button.setEnabled(False)
-            self.p6_apply_fittings_button.setToolTip("This network has no saved P4 calculation options and Fan Boundary. Calculate it in Project Networks before applying routed fittings.")
+            ui_theme.set_disabled_reason(
+                self.p6_apply_fittings_button,
+                "This network has no saved P4 calculation options and Fan Boundary. "
+                "Calculate it in Project Networks before applying routed fittings.")
             return
         try:
             fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
@@ -1249,10 +1270,12 @@ class CadIntegrationPage(QWidget):
                 raise ValueError("The selected network has no resolved fitting inputs.")
         except (TypeError, ValueError) as exc:
             self.p6_apply_fittings_button.setEnabled(False)
-            self.p6_apply_fittings_button.setToolTip(str(exc))
+            ui_theme.set_disabled_reason(self.p6_apply_fittings_button, str(exc))
             return
         self.p6_apply_fittings_button.setEnabled(True)
-        self.p6_apply_fittings_button.setToolTip("Recalculate this canonical P4 network using the complete routed ASHRAE fitting set.")
+        ui_theme.clear_disabled_reason(self.p6_apply_fittings_button)
+        self.p6_apply_fittings_button.setToolTip(
+            "Recalculate this canonical P4 network using the complete routed ASHRAE fitting set.")
 
     def apply_p6_fittings_to_p4(self) -> bool:
         """Request application-layer recalculation for one fully resolved network."""

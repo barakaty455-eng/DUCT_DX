@@ -832,10 +832,10 @@ def get_catalog(type_label: str) -> list[DiffuserModel]:
 @dataclass
 class Perf:
     v_fpm: float
-    pt: float
-    t100: float
-    t50: float
-    t50_back: float
+    pt: float | None
+    t100: float | None
+    t50: float | None
+    t50_back: float | None
     nc: float | None
     nc_label: str
     in_range: bool
@@ -845,6 +845,17 @@ class Perf:
 def performance(d: DiffuserModel, q_each: float) -> Perf:
     """Interpolate the catalog table at the actual airflow (CFM)."""
     v = q_each / d.neck_area_ft2
+    ok = d.v[0] <= v <= d.v[-1]
+    if not ok:
+        warning = (
+            f"Neck velocity {v:.0f} FPM outside catalog table "
+            f"({d.v[0]:.0f}-{d.v[-1]:.0f}); no engineering result is available."
+        )
+        # Keep the actual operating velocity for diagnostics, but do not
+        # expose endpoint-clamped pressure, throw, or acoustic values as if
+        # they described this out-of-range operating point.
+        return Perf(v, None, None, None, None, None,
+                    "Unavailable (outside catalog range)", False, warning)
     # tabulated CFM uses the same area, so interpolate on velocity
     pt = _interp(v, d.v, d.pt)
     t100 = _interp(v, d.v, d.t100)
@@ -860,18 +871,22 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         nc_out, label = BAND_NC[b], BAND_LABEL[b]
     else:
         nc_out, label = None, "Not published (no numeric NC in this 3SCD table)"
-    ok = d.v[0] <= v <= d.v[-1]
-    warning = None if ok else (
-        f"Neck velocity {v:.0f} FPM outside catalog table "
-        f"({d.v[0]:.0f}-{d.v[-1]:.0f}); endpoint values are clamped, "
-        "not extrapolated."
-    )
-    return Perf(v, pt, t100, t50, t50b, nc_out, label, ok, warning)
+    return Perf(v, pt, t100, t50, t50b, nc_out, label, True, None)
+
+
+def _require_in_range_performance(result: Perf) -> Perf:
+    """Keep consumers from using absent out-of-range engineering metrics."""
+    if not result.in_range:
+        raise ValueError(
+            result.warning or "Airflow is outside the diffuser catalog range.")
+    return result
 
 
 def calculate_performance(d: DiffuserModel, q_actual: float):
     """Backward-compatible: (ΔP, T100, T50, NC)."""
     p = performance(d, q_actual)
+    if not p.in_range:
+        raise ValueError(p.warning or "Airflow is outside the diffuser catalog range.")
     return (round(p.pt, 4), round(p.t100, 1), round(p.t50, 1),
             round(p.nc, 1) if p.nc is not None else None)
 
@@ -1493,7 +1508,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
               min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
               ) -> DiffuserSelection:
     q = total_cfm / n
-    p = performance(d, q)
+    p = _require_in_range_performance(performance(d, q))
     correction_db, correction_status = listener_distance_correction_db(listener_distance_ft)
     evaluated_nc = max(0.0, p.nc + correction_db) if p.nc is not None else None
     evaluated_label = (
@@ -1794,6 +1809,12 @@ def evaluate_layout(total_cfm: float,
         (room.room_w_ft, room.room_l_ft), (0.0, room.room_l_ft),
     ]
     for model in catalog:
+        p = performance(model, total_cfm / len(positions_ft))
+        if not p.in_range:
+            # A catalog model outside its published range is not a candidate;
+            # continue searching other models instead of using clamped values
+            # or aborting before valid candidates have been considered.
+            continue
         sel = _evaluate(
             model, len(positions_ft), total_cfm, room, max_nc,
             max_dp_inwg, cfm_cap, min_qty, delta_t_f,
@@ -1801,7 +1822,6 @@ def evaluate_layout(total_cfm: float,
             listener_distance_ft=listener_distance_ft,
             max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
             min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
-        p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
             p.t50, p.t50_back, band, positions_ft, polygon,
@@ -2263,7 +2283,10 @@ def rank_options(total_cfm: float, application: str = "office_priv",
         for n in range(qty_lo, qty_hi + 1):
             q = total_cfm / n
             v = q / d.neck_area_ft2
-            if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
+            # Catalog performance is only defined on the published operating
+            # interval. Quantity search can find another valid point; it must
+            # never rank an endpoint-clamped out-of-range point as a candidate.
+            if v < d.v[0] or v > d.v[-1]:
                 continue
             c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
                           cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
@@ -2941,11 +2964,14 @@ def orient_supply_diffusers(
                          *ANDALOSIA_SUPPLY_CCD)
              if m.model == selection.model), None)
         if base_model is not None:
-            throw_t50_ft = performance(base_model, cfm_per_unit).t50
+            base_perf = _require_in_range_performance(
+                performance(base_model, cfm_per_unit))
+            throw_t50_ft = base_perf.t50
 
     three_way = (three_way_model_for(selection)
                  if selection.kind in ("square", "square3") else None)
-    three_perf = (performance(three_way, cfm_per_unit)
+    three_perf = (_require_in_range_performance(
+                    performance(three_way, cfm_per_unit))
                   if three_way is not None else None)
     results = []
     for index, (x, y) in enumerate(positions_m):

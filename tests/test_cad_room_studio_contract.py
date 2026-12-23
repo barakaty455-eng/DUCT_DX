@@ -605,3 +605,64 @@ def test_geometry_revision_change_invalidates_saved_diffuser_results():
     for kind in ("equipment", "diffuser", "duct", "report"):
         assert dependencies[kind]["status"] != "CURRENT"
         assert dependencies[kind]["result_fingerprint"]
+
+
+def test_room_designer_requires_explicit_confirm_and_clears_it_after_move(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    app = QApplication.instance() or QApplication([])
+    designer = RoomDesignerDialog(
+        room_data={
+            "name": "Room", "canonical_room_id": "room-canonical-4",
+            "system_id": "G01", "height": 3.2,
+            "walls": [
+                {"length": 8, "angle": 0}, {"length": 6, "angle": 90},
+                {"length": 8, "angle": 180}, {"length": 6, "angle": 270}],
+            "indoor_units": [{"indoor_unit_id": "equipment-canonical-17",
+                              "x_m": 3, "y_m": 3, "anchor": "center"}]},
+        system_id="G01", project_room_id="room-canonical-4",
+        equipment_indoor_unit_id="equipment-canonical-17")
+    try:
+        unit = designer.room.indoor_units[0]
+        assert unit.placement_verified is False
+        designer.plan.selected_component = ("indoor_unit", 0)
+        designer.plan.component_selection_changed.emit(("indoor_unit", 0))
+        assert designer.btn_confirm_unit.isEnabled()
+        monkeypatch.setattr(
+            room_designer.QMessageBox, "question",
+            lambda *args, **kwargs: room_designer.QMessageBox.Yes)
+        assert designer.confirm_indoor_unit_location()
+        assert unit.placement_verified is True
+        assert unit.indoor_unit_id == "equipment-canonical-17"
+        assert designer.plan.rotate_selected_component()
+        assert unit.placement_verified is False
+    finally:
+        designer.close()
+        app.processEvents()
+
+
+def test_integrated_diffuser_distribution_waits_for_confirmed_indoor_unit(monkeypatch):
+    import room_designer
+    monkeypatch.setattr(room_designer, "HAS_3D", False)
+    app = QApplication.instance() or QApplication([])
+    warnings = []
+    monkeypatch.setattr(
+        room_designer.QMessageBox, "warning",
+        lambda *args, **kwargs: warnings.append(args[1]))
+    designer = RoomDesignerDialog(
+        room_data={
+            "name": "Room", "canonical_room_id": "room-canonical-4",
+            "system_id": "G01", "height": 3.2,
+            "walls": [
+                {"length": 8, "angle": 0}, {"length": 6, "angle": 90},
+                {"length": 8, "angle": 180}, {"length": 6, "angle": 270}],
+            "indoor_units": [{"indoor_unit_id": "equipment-canonical-17",
+                              "x_m": 3, "y_m": 3, "anchor": "center"}]},
+        system_id="G01", project_room_id="room-canonical-4",
+        equipment_indoor_unit_id="equipment-canonical-17")
+    try:
+        assert designer.auto_distribute_diffusers() is None
+        assert warnings == ["Indoor Unit location not confirmed"]
+    finally:
+        designer.close()
+        app.processEvents()

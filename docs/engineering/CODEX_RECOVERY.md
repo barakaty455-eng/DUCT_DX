@@ -187,3 +187,98 @@ Fetch and remote inspection confirmed main matched.
 - Next action for a future session is to obtain the missing symbol reference
   scripts if those five tests need to run. Installed-system engineering
   acceptance still requires project-specific evidence and review.
+
+## Review branch continuation — 2026-12-23
+
+- Remote `origin/main` remains at `5840490ecf7340960500cbe178f961b4e261b4fd`.
+- Work is on `fix/review-findings-and-tabs-ui`, based on that main commit.
+  Existing G13 working edits were preserved in `/tmp/DUCT_DX_review/` before
+  creating the branch. `G13.csv` remains untracked and was not staged.
+- Commits pushed to the review branch: `dd8f8d5` (CAD acceptance refresh),
+  `637801e` (complete CAD revision manifest), `f923f6c` (hover selection),
+  `a746297` (catalog operating range), `c8b72b4` (diffuser queue completion),
+  `fcdb288` (real queued CAD worker regression), `692d503` (reject stale DXF
+  at acceptance and synchronization).
+- Baseline on this checkout: Python 3.12.8 `pytest -q`: 2237 passed, 5
+  skipped, 1 warning, exit 0, 128.56 seconds; `ruff check .` passed;
+  `git diff --check` passed. `python -m compileall -q .` failed on the
+  installed PySide6 `.venv` template `__init__.tmpl.py`; rerun source-only.
+- Focused results after changes: CAD workspace, studio contract, adapter
+  lifecycle, and P3 synchronization: 42 passed; diffuser catalog/review,
+  P4 selection/pressure, and P4 e2e: 99 passed; queue and diffuser UI state:
+  16 passed; CAD synchronization + hover tests: 33 passed. G13 stale-source
+  and queued-worker tests passed in the focused CAD run.
+- G13 test uses the actual asynchronous importer for `sample_real_plan.dxf`
+  and actual QThread queued finish delivery. That fixture does not contain
+  G13; the G13 geometry remains reconstructed from the recorded area and
+  perimeter. No claim of detecting G13 from that drawing is made.
+- Confirmed further work remains: connect the complete CAD revision manifest
+  to a user-confirmed production workflow; finish/verify P4 versus Legacy
+  diffuser eligibility consistency; finish remaining engineering workflow
+  and ASHRAE page review. Do not merge until these are resolved or documented
+  as blockers with local test evidence.
+- Final focused review suite after the latest edits: 190 passed in 22.49s.
+  Hover selection regression plus CADViewer threading tests: 14 passed in
+  14.92s. The older `test_hover_sync_both_directions` assertion expected
+  hover to change the table current row; updated it to assert temporary plan
+  highlighting while preserving the prior table selection.
+- Full Python 3.11.9 suite, command
+  `QT_QPA_PLATFORM=offscreen PYENV_VERSION=3.11.9 python -m pytest -q -rs`:
+  2245 passed, 5 skipped, 0 failed, 1 existing `fitz` FutureWarning, pytest
+  126.55s (runner elapsed 130.71s), exit 0. Full output:
+  `/tmp/DUCT_DX_review/final-py311-rerun.log`.
+- Full Python 3.12.8 suite, command
+  `QT_QPA_PLATFORM=offscreen PYENV_VERSION=3.12.8 python -m pytest -q -rs`:
+  2245 passed, 5 skipped, 0 failed, 1 existing `fitz` FutureWarning, pytest
+  125.24s (runner elapsed 129.90s), exit 0. Full output:
+  `/tmp/DUCT_DX_review/final-py312.log`.
+- `ruff check .` passed. Source-only compileall passed with virtual
+  environments, build outputs, books, site-packages, and caches excluded.
+  `git diff --check` passed after the final source and checkpoint edits.
+- G13 visible reproduction gate values while the CAD worker is running:
+  `cad_import_present=true`, `source_path_present=true`,
+  `cad_import_matches_active_source=true`, `cad_import_targets_meters=true`,
+  `resolved_units_valid=true`, `drawing_present=true`,
+  `selected_row_present=true`, `selected_room=true`, `worker_idle=false`,
+  `import_ready=true`. The disabled button was therefore correctly blocked
+  only by the still-running worker. Queued completion refresh now enables it
+  after the worker finishes and rechecks all gates. The DXF fixture still
+  does not contain G13; the G13 geometry is reconstructed from recorded
+  measurements.
+- The 3.11 full run exposed the obsolete hover/current-row expectation;
+  after correcting the regression expectation, both full Python suites pass.
+  Commit `c28ff5164c6777a6a75237ce6c250c3fa7f6892a` contains the updated test
+  and checkpoint and is pushed to `origin/fix/review-findings-and-tabs-ui`.
+  Keep `G13.csv` untracked and unstaged.
+
+## Final integration audit continuation — 2026-12-23
+
+- Verified `origin/fix/review-findings-and-tabs-ui` matched local HEAD
+  `9649322f706e8a0fc57cef0806179abb8a37cad6`; `origin/main` remains
+  `5840490ecf7340960500cbe178f961b4e261b4fd`.
+- Implemented out-of-range performance withholding in `diffuser_calculator.py`:
+  `performance()` now returns no pressure/throw/NC engineering metrics outside
+  published limits. `evaluate_layout()` skips invalid catalog models;
+  `rank_options()` filters invalid candidates; calculation/placement consumers
+  reject invalid results. Endpoints and in-range interpolation are unchanged.
+- Added regression coverage in `tests/test_diffuser_catalog_records.py` for
+  missing invalid metrics, rank and fixed-layout rejection, and automatic
+  layout rejection. Updated `tests/test_engineering_regressions.py` to use an
+  in-range operating point for its unrelated geometry assertion.
+- Full suites after final code/test changes: Python 3.11.9 `2246 passed, 5
+  skipped, 0 failed`, 1 `fitz` FutureWarning, pytest 145.59s, exit 0; Python
+  3.12.8 `2246 passed, 5 skipped, 0 failed`, same warning, pytest 144.00s,
+  exit 0. Logs are `/tmp/DUCT_DX_review/final-final-py311.log` and
+  `/tmp/DUCT_DX_review/final-final-py312.log`.
+- A Python 3.11 run before the latest test synchronization crashed during
+  teardown while the DXF parser QThread was unwinding. The stale-import test
+  now joins the worker and processes queued cleanup before closing. The test
+  passed three consecutive focused runs; both final full suites passed.
+- Focused suite `PYTHONPATH=tests python -m pytest -q tests/test_diffuser*.py
+  tests/test_room_designer_engineering.py tests/test_p4*.py`: 241 passed.
+- Ruff, source-only compileall, and `git diff --check` passed after current
+  code/tests. `G13.csv` remains identical to `/tmp/DUCT_DX_review/G13.csv`.
+- Added `docs/engineering/FINAL_ENGINEERING_INTEGRATION_AUDIT.md`. Merge
+  remains blocked: the complete CAD revision manifest has no production UI
+  caller and stable complete inventory confirmation, and P4/Legacy diffuser
+  eligibility remains separate. Do not merge or claim engineering completion.

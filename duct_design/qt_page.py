@@ -8,6 +8,7 @@ from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
+import ui_theme
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -68,6 +69,7 @@ class DuctDesignTab(QWidget):
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
+    diffuser_mapping_requested = Signal(str, str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
     catalog_fitting_edit_requested = Signal(str, str, object)
     airflow_allocation_edit_requested = Signal()
@@ -110,6 +112,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.return_mapping_requested.connect(
             self.return_mapping_requested
+        )
+        self.project_network_workspace.diffuser_mapping_requested.connect(
+            self.diffuser_mapping_requested
         )
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
@@ -198,7 +203,9 @@ class DuctDesignTab(QWidget):
         self.integration_system_combo = QComboBox()
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
-        self.load_cart_network_button = QPushButton("Preview Selection Cart")
+        self.load_cart_network_button = ui_theme.ReasonButton(
+            "Preview Selection Cart",
+            reason="Add equipment to the Selection Cart before previewing its network.")
         icons.set_button(self.load_cart_network_button, "load", role="default")
         self.load_cart_network_button.setObjectName("secondary")
         self.load_cart_network_button.clicked.connect(

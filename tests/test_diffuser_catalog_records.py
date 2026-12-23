@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from diffuser_catalog_records import (
     ceiling_selection_limits,
     cfm_balance_issue,
@@ -7,7 +9,11 @@ from diffuser_catalog_records import (
     operating_points,
     validate_operating_points,
 )
-from diffuser_calculator import get_catalog, performance
+from diffuser_calculator import (
+    calculate_performance, evaluate_layout, get_catalog, performance,
+    rank_options, room_layout_from_geometry, select_layout_for_geometry,
+)
+from room_geometry import RoomGeometry
 
 
 def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
@@ -201,4 +207,53 @@ def test_performance_exposes_clamping_warning_beyond_catalog_range():
     assert not result.in_range
     assert result.warning is not None
     assert "outside catalog table" in result.warning
-    assert "not extrapolated" in result.warning
+    assert "no engineering result is available" in result.warning
+    assert result.pt is None
+    assert result.t100 is None
+    assert result.t50 is None
+    assert result.t50_back is None
+    assert result.nc is None
+
+
+def test_catalog_performance_boundaries_and_ranking_do_not_extrapolate():
+    diffuser = next(item for item in get_catalog("ccd") if item.neck_dia_inch == 10)
+
+    minimum = performance(diffuser, diffuser.v[0] * diffuser.neck_area_ft2)
+    maximum = performance(diffuser, diffuser.v[-1] * diffuser.neck_area_ft2)
+    assert minimum.in_range
+    assert maximum.in_range
+    assert minimum.pt == diffuser.pt[0]
+    assert maximum.pt == diffuser.pt[-1]
+
+    below = performance(diffuser, diffuser.v[0] * diffuser.neck_area_ft2 - 0.01)
+    above = performance(diffuser, diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01)
+    assert not below.in_range and below.warning
+    assert not above.in_range and above.warning
+    assert all(value is None for value in (
+        below.pt, below.t100, below.t50, below.t50_back, below.nc,
+        above.pt, above.t100, above.t50, above.t50_back, above.nc,
+    ))
+    with pytest.raises(ValueError, match="outside catalog table"):
+        calculate_performance(
+            diffuser, diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01)
+
+    assert rank_options(
+        diffuser.v[-1] * diffuser.neck_area_ft2 + 0.01,
+        catalog=[diffuser], max_qty=1, top=1
+    ) == []
+
+
+def test_manual_layout_rejects_out_of_range_performance_before_acceptance():
+    diffuser = next(item for item in get_catalog("ccd") if item.neck_dia_inch == 10)
+    geometry = RoomGeometry.from_vertices(
+        [(0, 0), (6, 0), (6, 6), (0, 6)], 3.0)
+    room = room_layout_from_geometry(geometry)
+    with pytest.raises(RuntimeError, match="No catalog diffuser can handle"):
+        evaluate_layout(
+            1_000_000, positions_ft=[(10, 10)], room=room,
+            catalog=[diffuser])
+    automatic = select_layout_for_geometry(
+        geometry, 1_000_000, catalog=[diffuser])
+    assert not automatic.success
+    assert automatic.selected_model is None
+    assert automatic.placed_quantity == 0

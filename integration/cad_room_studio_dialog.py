@@ -32,6 +32,7 @@ class CADRoomStudioDialog(QDialog):
         system_cfm: float,
         system_name: str,
         existing_room_data: dict | None = None,
+        indoor_unit_id: str | None = None,
         n_target_provider: Callable | None = None,
         return_spec_provider: Callable | None = None,
         on_room_identity_resolved: Callable | None = None,
@@ -46,6 +47,7 @@ class CADRoomStudioDialog(QDialog):
         self.system_cfm = float(system_cfm or 0.0)
         self.system_name = str(system_name or self.system_id)
         self.existing_room_data = dict(existing_room_data or {})
+        self.indoor_unit_id = str(indoor_unit_id).strip() if indoor_unit_id else None
         self.n_target_provider = n_target_provider
         self.return_spec_provider = return_spec_provider
         self.on_room_identity_resolved = on_room_identity_resolved
@@ -229,6 +231,7 @@ class CADRoomStudioDialog(QDialog):
                 return_spec_provider=self.return_spec_provider,
                 system_id=self.system_id,
                 project_room_id=project_room.project_room_id,
+                equipment_indoor_unit_id=self.indoor_unit_id,
                 on_geometry_changed=self._on_designer_geometry_changed,
             )
             self._designer.setWindowFlags(Qt.Widget)

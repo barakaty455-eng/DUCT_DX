@@ -19,6 +19,12 @@ def test_diffuser_actions_stay_visible_and_details_preserve_limitations(monkeypa
         window.stack.setCurrentIndex(5)
         window.show()
         app.processEvents()
+        workflow = window.findChild(QScrollArea, "workflow")
+        assert workflow is not None
+        assert workflow.horizontalScrollBar().maximum() == 0
+        for button in window.step_btns:
+            assert button.isVisible()
+            assert button.width() >= button.sizeHint().width()
         for button in (window.diff_recalc_btn, window.diff_auto_btn):
             assert button.isVisible()
             parent = button.parentWidget()
