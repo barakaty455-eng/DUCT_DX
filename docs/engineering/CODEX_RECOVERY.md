@@ -167,3 +167,23 @@ Auto Design full suites passed on 3.11.9 and 3.12.8 with 2208 passed,
 `/tmp/ductdx-auto-final-3.11.9.log` and
 `/tmp/ductdx-auto-final-3.12.8.log`. Skips require unavailable original
 symbol reference scripts. The warning is the third-party fitz deprecation.
+
+Auto Design pushed as `565b4a9763253e0f7eed4bf4708cfe6fdd17e299`.
+Fetch and remote inspection confirmed main matched.
+
+## Delivery checkpoint
+
+- All eight requested tasks have been implemented and pushed on main.
+  CAD Room Studio was included in the integration commit. Subsequent task
+  commits are listed above and in the main history.
+- Both final full test runs passed with the results recorded above.
+  Ruff and whitespace checks passed. The five skipped symbol tests need
+  original reference scripts that are not available in this environment.
+- The ASHRAE comparison was delivered separately outside the repository as
+  `~/Documents/DUCT_DX_ASHRAE_REVIEW.md`. No book files or review findings
+  were committed.
+- The original branches, stash and local recovery references remain intact.
+  No branches were deleted and no history was rewritten.
+- Next action for a future session is to obtain the missing symbol reference
+  scripts if those five tests need to run. Installed-system engineering
+  acceptance still requires project-specific evidence and review.
