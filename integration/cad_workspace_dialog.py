@@ -214,6 +214,24 @@ class CADWorkspaceDialog(QDialog):
             )
             return
         try:
+            current_digest = self.adapter._source_fingerprint(self.adapter.source_path)
+        except (OSError, TypeError, ValueError) as exc:
+            current_digest = None
+            stale_detail = str(exc)
+        else:
+            stale_detail = "the DXF content changed after import"
+        if (not self.adapter.source_sha256
+                or current_digest != self.adapter.source_sha256):
+            self.accept_button.setEnabled(False)
+            self.selection_status.setText(
+                "The imported DXF is stale. Import the current drawing again before accepting rooms.")
+            QMessageBox.warning(
+                self, "CAD import is stale",
+                f"The source drawing no longer matches the geometry shown in CADViewer; "
+                f"acceptance is blocked. {stale_detail}",
+            )
+            return
+        try:
             candidates = self.adapter.candidates()
         except ValueError as exc:
             QMessageBox.warning(self, "Cannot accept rooms", str(exc))

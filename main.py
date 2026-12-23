@@ -9199,6 +9199,14 @@ class App(QMainWindow):
             if cad_import.path != str(source_path):
                 raise ValueError("The accepted CAD import does not match the selected source path.")
             digest = sha256(source_bytes).hexdigest()
+            imported_digest = str(
+                getattr(workspace_result, "source_sha256", "") or "").strip()
+            if not imported_digest:
+                raise ValueError(
+                    "The accepted CAD workspace has no source fingerprint; reimport the DXF before synchronization.")
+            if imported_digest != digest:
+                raise ValueError(
+                    "The source DXF changed after room geometry was captured; reimport and review it before synchronization.")
             if sha256(source_path.read_bytes()).hexdigest() != digest:
                 raise ValueError("The CAD source changed while it was being imported.")
         except (OSError, RuntimeError, TypeError, ValueError) as exc:

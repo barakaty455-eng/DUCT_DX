@@ -260,7 +260,6 @@ def test_invalid_units_missing_import_and_stale_worker_stay_blocked(dialog, monk
     dialog.adapter.resolved_units = "m"
     assert not dialog._update_accept_state()
     assert not dialog.accept_button.isEnabled()
-
     viewer.table.setRowCount(2)
     viewer.rooms = [object()]
     viewer.table.clearSelection()
@@ -299,3 +298,48 @@ def test_invalid_units_missing_import_and_stale_worker_stay_blocked(dialog, monk
     monkeypatch.setattr(viewer, "_worker", Worker(), raising=False)
     assert not dialog._update_accept_state()
     assert not dialog.accept_button.isEnabled()
+
+
+def test_dxf_changed_after_import_cannot_be_accepted(qapp, tmp_path, monkeypatch):
+    from pathlib import Path
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QMessageBox
+    from CADViewer_Enhanced_Final.core import Room
+
+    from integration.cad_workspace_dialog import CADWorkspaceDialog
+
+    source = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final" / "sample_real_plan.dxf"
+    path = tmp_path / "plan.dxf"
+    path.write_bytes(source.read_bytes())
+    dialog = CADWorkspaceDialog()
+    loop = QEventLoop()
+    outcome = {}
+    dialog.adapter.import_dxf_async(
+        path, "m",
+        lambda units: (outcome.update(units=units), loop.quit()),
+        lambda message: (outcome.update(error=message), loop.quit()),
+    )
+    QTimer.singleShot(30_000, loop.quit)
+    loop.exec()
+    qapp.processEvents()
+    assert "error" not in outcome
+    assert dialog.adapter.source_sha256
+    dialog.adapter.viewer.rooms = [
+        Room(points=[(0, 0), (4, 0), (4, 4), (0, 4)], name="Review room")]
+    dialog.adapter.viewer.refresh_rooms()
+    dialog.adapter.viewer.table.selectRow(0)
+    assert dialog._update_accept_state()
+
+    path.write_bytes(path.read_bytes() + b"\n")
+    warnings = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", staticmethod(lambda *args, **kwargs: warnings.append(args[2])))
+    dialog.accept_workspace()
+
+    assert dialog.result() == QDialog.Rejected
+    assert dialog.workspace_result is None
+    assert not dialog.accept_button.isEnabled()
+    assert "stale" in dialog.selection_status.text().lower()
+    assert warnings and "changed after import" in warnings[0]
+    dialog.adapter.close()
+    dialog.close()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hashlib import sha256
 import inspect
 import os
 from types import SimpleNamespace
@@ -61,6 +62,7 @@ def _cad_workspace(tmp_path, *, candidate_count=1):
         accepted_candidates=tuple(candidates),
         source_drawing=str(drawing_path),
         resolved_units="m",
+        source_sha256=sha256(drawing_path.read_bytes()).hexdigest(),
     )
 
 
@@ -199,6 +201,30 @@ def test_failed_cad_synchronization_rolls_back_registry(qapp, monkeypatch, tmp_p
     window._synchronize_cad_workspace(workspace, "SYS-1")
 
     assert warnings
+    assert window.project_room_service.to_dict() == before
+    _close_window(window)
+
+
+def test_changed_dxf_after_workspace_acceptance_is_rejected(qapp, monkeypatch, tmp_path):
+    import main
+
+    drawing_path, _handle, workspace = _cad_workspace(tmp_path)
+    drawing_path.write_bytes(drawing_path.read_bytes() + b"\n")
+    window = _app_with_system(main)
+    warnings = []
+    monkeypatch.setattr(
+        main.QMessageBox, "warning",
+        lambda *_args, **_kwargs: warnings.append(_args[2]),
+    )
+    monkeypatch.setattr(
+        main.QInputDialog, "getText",
+        lambda *_args, **_kwargs: pytest.fail("stale source reached mapping UI"),
+    )
+    before = window.project_room_service.to_dict()
+
+    window._synchronize_cad_workspace(workspace, "SYS-1")
+
+    assert warnings and "changed after room geometry was captured" in warnings[0]
     assert window.project_room_service.to_dict() == before
     _close_window(window)
 
