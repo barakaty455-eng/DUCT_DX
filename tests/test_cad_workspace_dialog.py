@@ -323,6 +323,14 @@ def test_dxf_changed_after_import_cannot_be_accepted(qapp, tmp_path, monkeypatch
     loop.exec()
     qapp.processEvents()
     assert "error" not in outcome
+    # The result callback is queued before QThread.finished cleanup. Join the
+    # native worker and deliver that cleanup before this test closes the
+    # dialog, otherwise teardown can race the DXF parser thread.
+    worker = dialog.adapter.viewer._worker
+    if worker is not None:
+        assert worker.wait(30_000)
+        qapp.processEvents()
+        assert dialog.adapter.viewer._worker is None
     assert dialog.adapter.source_sha256
     dialog.adapter.viewer.rooms = [
         Room(points=[(0, 0), (4, 0), (4, 4), (0, 4)], name="Review room")]
