@@ -37,6 +37,7 @@ from .engine import (
     DuctSegmentInput,
     run_design,
 )
+from .round import RoundDuctInput, RoundDuctOptions, RoundDuctResult, size_round_duct
 from .target_friction import (
     TargetFrictionSearchRequest,
     TargetFrictionSearchResult,
@@ -284,14 +285,19 @@ class DuctDesignTab(QWidget):
         self.sizing_mode.setToolTip(
             "Choose the independent-segment sizing objective. The default preserves the existing constraint workflow."
         )
-        criteria.addWidget(QLabel("Sizing mode"), 0, 0)
-        criteria.addWidget(self.sizing_mode, 0, 1)
+        self.sizing_shape = QComboBox()
+        self.sizing_shape.setObjectName("independentDuctShape")
+        self.sizing_shape.addItems(["Rectangular", "Round"])
+        criteria.addWidget(QLabel("Duct shape"), 0, 0)
+        criteria.addWidget(self.sizing_shape, 0, 1)
+        criteria.addWidget(QLabel("Sizing mode"), 1, 0)
+        criteria.addWidget(self.sizing_mode, 1, 1)
         self.sizing_mode_help = QLabel(
             "Size by Constraints enforces maximum friction; Target Friction selects the closest valid straight-friction result."
         )
         self.sizing_mode_help.setWordWrap(True)
         self.sizing_mode_help.setObjectName("hint")
-        criteria.addWidget(self.sizing_mode_help, 0, 2, 1, 3)
+        criteria.addWidget(self.sizing_mode_help, 1, 2, 1, 3)
         self.target_friction_label = QLabel("Target friction rate")
         self.target_friction_rate = self._number(
             0.0001, 10, 4, 0.08, " in.w.g./100 ft"
@@ -300,8 +306,8 @@ class DuctDesignTab(QWidget):
         self.target_friction_rate.setToolTip(
             "Optimization objective for straight-duct friction, not a maximum allowable friction constraint."
         )
-        criteria.addWidget(self.target_friction_label, 1, 0)
-        criteria.addWidget(self.target_friction_rate, 1, 1)
+        criteria.addWidget(self.target_friction_label, 2, 0)
+        criteria.addWidget(self.target_friction_rate, 2, 1)
         self.max_velocity = self._number(100, 8000, 0, 1500, " fpm")
         self.max_friction = self._number(0.001, 10, 3, 0.08, " in.w.g./100 ft")
         self.min_height = self._number(2, 100, 1, 8, " in")
@@ -336,25 +342,28 @@ class DuctDesignTab(QWidget):
             ("Absolute air pressure", self.pressure),
             ("Absolute roughness", self.roughness),
         ]
+        self._sizing_field_labels = []
         for index, (label, widget) in enumerate(fields):
             row, pair = divmod(index, 2)
-            row += 2
-            criteria.addWidget(QLabel(label), row, pair * 2)
+            row += 3
+            field_label = QLabel(label)
+            self._sizing_field_labels.append(field_label)
+            criteria.addWidget(field_label, row, pair * 2)
             criteria.addWidget(widget, row, pair * 2 + 1)
         self.max_velocity.setToolTip("Screening limit on actual mean velocity in the rectangular duct.")
         self.max_friction.setToolTip("Straight-duct friction criterion; fitting losses are reported separately.")
         self.max_aspect.setToolTip("Project screening cap; not a universal code limit.")
         self.roughness.setToolTip("SMACNA clean galvanized reference is 0.09 mm; override only with a documented basis.")
-        criteria.addWidget(QLabel("Roughness material"), 8, 0)
-        criteria.addWidget(self.roughness_material_combo, 8, 1)
-        criteria.addWidget(QLabel("Material condition"), 8, 2)
-        criteria.addWidget(self.roughness_condition_combo, 8, 3)
+        criteria.addWidget(QLabel("Roughness material"), 9, 0)
+        criteria.addWidget(self.roughness_material_combo, 9, 1)
+        criteria.addWidget(QLabel("Material condition"), 9, 2)
+        criteria.addWidget(self.roughness_condition_combo, 9, 3)
         self.roughness_provenance_label = QLabel(
             "Custom roughness: user-supplied value; no catalog source is asserted."
         )
         self.roughness_provenance_label.setObjectName("ductRoughnessProvenance")
         self.roughness_provenance_label.setWordWrap(True)
-        criteria.addWidget(self.roughness_provenance_label, 9, 0, 1, 4)
+        criteria.addWidget(self.roughness_provenance_label, 10, 0, 1, 4)
         left.addWidget(criteria_group)
 
         self.roughness_material_combo.currentTextChanged.connect(
@@ -400,8 +409,10 @@ class DuctDesignTab(QWidget):
         ):
             widget.valueChanged.connect(self._mark_stale)
         self.sizing_mode.currentIndexChanged.connect(self._sizing_mode_changed)
+        self.sizing_shape.currentIndexChanged.connect(self._sizing_shape_changed)
         self.target_friction_rate.valueChanged.connect(self._mark_stale)
         self._sizing_mode_changed()
+        self._sizing_shape_changed()
         self._roughness_material_changed(self.roughness_material_combo.currentText())
 
     @staticmethod
@@ -512,6 +523,28 @@ class DuctDesignTab(QWidget):
         self._set_result_headers(target_mode)
         self._mark_stale()
 
+    def _sizing_shape_changed(self, *_args) -> None:
+        round_shape = self.sizing_shape.currentText() == "Round"
+        if round_shape:
+            self.sizing_mode.setCurrentText(self.SIZE_BY_CONSTRAINTS)
+        self.sizing_mode.setEnabled(not round_shape)
+        self.sizing_mode_help.setText(
+            "Round sizing selects the smallest diameter meeting velocity and friction limits."
+            if round_shape else
+            "Size by Constraints enforces maximum friction; Target Friction selects the closest valid straight-friction result."
+        )
+        for index, widget in (
+            (2, self.min_height), (3, self.max_height), (7, self.max_aspect),
+        ):
+            widget.setEnabled(not round_shape)
+            self._sizing_field_labels[index].setEnabled(not round_shape)
+        self._sizing_field_labels[4].setText(
+            "Minimum diameter" if round_shape else "Minimum duct width")
+        self._sizing_field_labels[5].setText(
+            "Maximum diameter" if round_shape else "Maximum duct width")
+        self._set_result_headers(self.sizing_mode.currentText() == self.TARGET_FRICTION)
+        self._mark_stale()
+
     def _set_result_headers(self, target_mode: bool) -> None:
         if target_mode:
             headers = [
@@ -526,6 +559,8 @@ class DuctDesignTab(QWidget):
                 "Friction (in.w.g./100 ft)", "Straight loss (in.w.g.)",
                 "K loss (in.w.g.)", "Total modelled loss (in.w.g.)", "Status",
             ]
+        if self.sizing_shape.currentText() == "Round":
+            headers[1], headers[3] = "Diameter (in)", "Area (in²)"
         self.results_table.setColumnCount(len(headers))
         self.results_table.setHorizontalHeaderLabels(headers)
 
@@ -705,13 +740,39 @@ class DuctDesignTab(QWidget):
             ),
         )
 
+    def _round_options(self) -> RoundDuctOptions:
+        common = self._options()
+        return RoundDuctOptions(
+            max_velocity_fpm=common.max_velocity_fpm,
+            max_friction_inwg_100ft=common.max_friction_inwg_100ft,
+            min_diameter_in=common.min_width_in,
+            max_diameter_in=common.max_width_in,
+            diameter_step_in=common.size_step_in,
+            air_temperature_c=common.air_temperature_c,
+            absolute_pressure_kpa=common.absolute_pressure_kpa,
+            roughness_mm=common.roughness_mm,
+            roughness_material=common.roughness_material,
+            roughness_condition=common.roughness_condition,
+        )
+
     def calculate(self) -> bool:
         """Read the rows, call the pure calculation engine, and render results."""
         try:
             segments = self._segments_from_table()
             options = self._options()
-            target_mode = self.sizing_mode.currentText() == self.TARGET_FRICTION
-            if target_mode:
+            target_mode = (
+                self.sizing_shape.currentText() != "Round"
+                and self.sizing_mode.currentText() == self.TARGET_FRICTION
+            )
+            if self.sizing_shape.currentText() == "Round":
+                round_options = self._round_options()
+                results = tuple(
+                    size_round_duct(
+                        RoundDuctInput(s.tag, s.airflow_cfm, s.length_ft, s.fitting_k),
+                        round_options,
+                    ) for s in segments
+                )
+            elif target_mode:
                 target = self.target_friction_rate.value()
                 results = tuple(
                     search_target_friction(
@@ -742,7 +803,16 @@ class DuctDesignTab(QWidget):
             return False
         self.results_table.setRowCount(len(results))
         for row, result in enumerate(results):
-            if isinstance(result, TargetFrictionSearchResult):
+            if isinstance(result, RoundDuctResult):
+                status = "REVIEW — transitional Re" if result.warnings else "PASS — screening only"
+                values = [
+                    result.tag, f"{result.diameter_in:g}", f"{result.velocity_fpm:,.0f}",
+                    f"{result.area_sq_in:.2f}", f"{result.reynolds_number:,.0f}",
+                    f"{result.darcy_friction_factor:.5f}", f"{result.friction_rate_inwg_100ft:.4f}",
+                    f"{result.straight_friction_loss_inwg:.4f}", f"{result.fitting_loss_inwg:.4f}",
+                    f"{result.total_modeled_loss_inwg:.4f}", status,
+                ]
+            elif isinstance(result, TargetFrictionSearchResult):
                 sizing = result.sizing_result
                 status = "CLOSEST AVAILABLE — screening only"
                 if sizing.warnings:
@@ -910,6 +980,7 @@ class DuctDesignTab(QWidget):
     def to_project_data(self) -> dict:
         """Return engineering inputs and the current result snapshot for project save."""
         return {
+            "independent_sizing_shape": self.sizing_shape.currentText(),
             "input_json": self.engineering_input.toPlainText(),
             "fan_boundary_json": self.fan_boundary_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
@@ -930,11 +1001,16 @@ class DuctDesignTab(QWidget):
     def restore_project_data(self, payload: dict | None) -> bool:
         """Restore inputs and recalculate rather than trusting cached output blindly."""
         if not payload:
+            self.sizing_shape.setCurrentText("Rectangular")
             self.engineering_input.setPlainText(self._default_network_json())
             return True
         source = payload.get("input_json")
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
+        shape = payload.get("independent_sizing_shape", "Rectangular")
+        if shape not in {"Rectangular", "Round"}:
+            raise ValueError("Saved independent duct shape must be Rectangular or Round.")
+        self.sizing_shape.setCurrentText(shape)
         self.engineering_input.setPlainText(source)
         fan_boundary_source = payload.get("fan_boundary_json")
         self.fan_boundary_input.setPlainText(

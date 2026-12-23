@@ -104,3 +104,17 @@ Ruff and diff checks passed.
 
 Diffuser UI full suites passed on 3.11.9 and 3.12.8 with 2203 passed,
 5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-diffuser-ui-VERSION.log`.
+
+## Independent round sizing
+
+- Diffuser UI pushed as `a59e5b5cc56c6366115749825116d3b08f870e56`;
+  remote main verified.
+- Added Round / Rectangular choice to Independent Sizing. Round sizing calls
+  `size_round_duct` with the existing velocity, friction, roughness and
+  diameter constraints. Target friction remains rectangular-only.
+- Focused sizing tests passed 27 tests. Inspected
+  `/tmp/ductdx-round-sizing-1366.png` at 1366×768. Ruff and diff checks passed.
+- Full-suite validation is next.
+
+Independent sizing full suites passed on 3.11.9 and 3.12.8 with 2204 passed,
+5 skipped, 1 warning each, exit 0. Logs are `/tmp/ductdx-round-ui-VERSION.log`.
