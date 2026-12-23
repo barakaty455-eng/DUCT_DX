@@ -104,11 +104,15 @@ def test_search_filters_rows_by_name(win):
 
 
 # ---------------- hover sync ----------------
-def test_hover_sync_both_directions(win):
+def test_hover_highlights_plan_without_changing_table_selection(win):
     add_rect(win, 1, 1, 4, 4, "A")
     add_rect(win, 6, 1, 9, 4, "B")
-    win._on_view_hover(1)                            # plan -> table
-    assert win.table.currentRow() == 1
+    win.table.selectRow(0)
+    selected_before = tuple(index.row() for index in win.table.selectedIndexes())
+    win._on_view_hover(1)                            # plan hover -> temporary highlight
+    assert win.table.currentRow() == 0
+    assert tuple(index.row() for index in win.table.selectedIndexes()) == selected_before
+    assert win.view.room_items[1].pen().width() == 3
     win._on_table_hover(win.table.item(0, 0))        # table -> plan
     assert win.view.room_items[0].pen().width() == 3
 
