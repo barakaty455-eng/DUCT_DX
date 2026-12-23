@@ -49,3 +49,29 @@ before committing and pushing. Verify the remote SHA after pushing.
 Next action is to commit the validated merge and policy changes on main,
 push normally, verify the remote SHA, then continue the original UI and
 engineering tasks.
+
+## Main integration pushed
+
+- Commit `e4865b2bf766b0ce78e02ae696d2c91545f0cf7c` pushed successfully.
+  Fetch confirmed local and remote main match. No force push.
+- CAD Room Studio was checked with the real sample DXF at 1366×768.
+  Screenshot inspected at `/tmp/ductdx-cad-studio-1366.png`.
+- An isolated `tests/test_ui_fixes.py` run passed its assertions but exited
+  134 on Qt shutdown with a running QThread. The full integration suites
+  exited normally. This isolated teardown limitation remains to investigate.
+
+## Room Designer toolbar task
+
+- Replaced the overflowing toolbar with two visible rows, synchronized the
+  active tool highlight after canvas mode changes, and escaped Qt ampersands.
+- Clear now requires confirmation and retains the canonical room identity.
+- Inspected the 1366×768 screenshot at
+  `/tmp/ductdx-room-designer-1366.png`.
+- Focused Room Designer, engineering and placement tests passed 28 tests.
+  Ruff and diff checks passed.
+- Next action is full-suite validation, then commit and push this task.
+
+Room Designer validation passed on Python 3.11.9 and 3.12.8.
+Both full runs reported 2201 passed, 5 skipped, 1 warning, exit 0.
+Logs are `/tmp/ductdx-toolbar-VERSION.log`. The same five symbol
+tests lack original reference scripts. Ruff and diff checks passed.

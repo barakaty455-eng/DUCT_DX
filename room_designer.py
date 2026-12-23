@@ -48,11 +48,11 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
-    QToolBar,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -688,6 +688,7 @@ class PlanView(QWidget):
     cursor_info_changed = Signal(float, float, int)
     wall_selected = Signal(int)
     wall_double_clicked = Signal(int)
+    mode_changed = Signal(str)
 
     def __init__(self, on_change_callback=None):
         super().__init__()
@@ -842,6 +843,7 @@ class PlanView(QWidget):
             self.selected_diffuser_idx = -1
             self.selected_wall_idx = -1
             self.mode = "SELECT"
+            self.mode_changed.emit(self.mode)
             self.typed_buffer = ""
             self.setCursor(Qt.ArrowCursor)
             self.wall_selected.emit(-1)
@@ -1196,6 +1198,7 @@ class PlanView(QWidget):
                     target_pt = (self.active_osnap_target[0], self.active_osnap_target[1])
                 self.close_room_to_point(target_pt)
                 self.mode = "SELECT"
+                self.mode_changed.emit(self.mode)
                 self.update()
                 return
 
@@ -1215,6 +1218,7 @@ class PlanView(QWidget):
                           else self.add_indoor_unit_at(wx, wy))
                 if placed:
                     self.mode = "SELECT"
+                    self.mode_changed.emit(self.mode)
                     if self.on_change:
                         self.on_change()
                 elif self.last_component_placement_error:
@@ -1277,6 +1281,7 @@ class PlanView(QWidget):
                         wall_id=self.room.walls[wall_idx].wall_id,
                     ))
                     self.mode = "SELECT"
+                    self.mode_changed.emit(self.mode)
                     if self.on_change:
                         self.on_change()
                     self.update()
@@ -2230,7 +2235,11 @@ class RoomDesignerDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        tb = QToolBar("Drafting Tools")
+        toolbar = QWidget()
+        toolbar.setObjectName("roomDesignerTools")
+        tool_rows = QVBoxLayout(toolbar)
+        tool_rows.setContentsMargins(4, 4, 4, 4)
+        tool_rows.setSpacing(4)
         self.btn_draw = QPushButton("✏️ Draw Wall")
         self.btn_select = QPushButton("✋ Select / Edit")
         self.btn_pick_close = QPushButton("🔒 Close to Point")
@@ -2258,25 +2267,19 @@ class RoomDesignerDialog(QDialog):
         self.chk_ortho = QCheckBox("Ortho/45°")
         self.chk_ortho.setChecked(True)
 
-        tb.addWidget(self.btn_draw)
-        tb.addWidget(self.btn_select)
-        tb.addWidget(self.btn_pick_close)
-        tb.addWidget(self.btn_del_wall)
-        tb.addSeparator()
-        tb.addWidget(self.btn_door)
-        tb.addWidget(self.btn_window)
-        tb.addWidget(self.btn_damper)
-        tb.addWidget(self.btn_indoor_unit)
-        tb.addWidget(self.btn_outdoor_unit)
-        tb.addSeparator()
-        tb.addWidget(self.btn_auto_dist)
-        tb.addWidget(self.btn_fit)
-        tb.addWidget(self.btn_clear)
-        tb.addWidget(self.btn_export_dxf)
-        tb.addSeparator()
-        tb.addWidget(self.chk_osnap)
-        tb.addWidget(self.chk_ortho)
-        root.addWidget(tb)
+        for widgets in (
+            (self.btn_draw, self.btn_select, self.btn_pick_close, self.btn_del_wall,
+             self.btn_door, self.btn_window, self.btn_damper),
+            (self.btn_indoor_unit, self.btn_outdoor_unit, self.btn_auto_dist,
+             self.btn_fit, self.btn_clear, self.btn_export_dxf, self.chk_osnap, self.chk_ortho),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(5)
+            for widget in widgets:
+                row.addWidget(widget)
+            row.addStretch(1)
+            tool_rows.addLayout(row)
+        root.addWidget(toolbar)
 
         self.btn_draw.clicked.connect(self.start_draw_mode)
         self.btn_select.clicked.connect(self.set_select_mode)
@@ -2334,7 +2337,7 @@ class RoomDesignerDialog(QDialog):
         btn_row.addWidget(self.btn_del_selected)
         ll.addLayout(btn_row)
 
-        res_box = QGroupBox("Room & HVAC Metrics")
+        res_box = QGroupBox("Room && HVAC Metrics")
         res_l = QVBoxLayout(res_box)
         self.lbl_stats = QLabel()
         self.lbl_stats.setWordWrap(True)
@@ -2369,10 +2372,11 @@ class RoomDesignerDialog(QDialog):
         self.plan.cursor_info_changed.connect(self.on_cursor_info_update)
         self.plan.wall_selected.connect(self.on_wall_selected_from_canvas)
         self.plan.wall_double_clicked.connect(self.prompt_edit_wall_length)
+        self.plan.mode_changed.connect(self._highlight_mode)
         self.view3d = View3D()
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.plan, "📐 2D Floor Plan & Diffusers")
+        self.tabs.addTab(self.plan, "📐 2D Floor Plan && Diffusers")
         self.tabs.addTab(self.view3d, "🧊 3D Solid Model")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         right_layout.addWidget(self.tabs)
@@ -2383,6 +2387,10 @@ class RoomDesignerDialog(QDialog):
         cmd_layout.setContentsMargins(6, 2, 6, 2)
 
         self.lbl_cmd_info = QLabel("Click a wall to select and delete it, or draw and enter a length:")
+        self.lbl_cmd_info.setMinimumWidth(0)
+        self.lbl_cmd_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_cmd_info.setWordWrap(True)
+        self.lbl_cmd_info.setToolTip("Select a wall or draw and enter a length.")
         self.lbl_cmd_info.setStyleSheet("color: #00cec9; font-weight: bold;")
         self.cmd_length_input = QDoubleSpinBox()
         self.cmd_length_input.setRange(0.05, 50.0)
@@ -2412,6 +2420,7 @@ class RoomDesignerDialog(QDialog):
         self.thick_spin.valueChanged.connect(self.on_meta_changed)
         self.name_edit.textChanged.connect(self.on_meta_changed)
 
+        self._highlight_mode(self.plan.mode)
         self.update_ui_from_room()
 
     TAB_2D, TAB_3D = 0, 1
@@ -2734,6 +2743,15 @@ class RoomDesignerDialog(QDialog):
             else:
                 b.setStyleSheet("")
 
+    def _highlight_mode(self, mode):
+        buttons = {
+            "DRAW": self.btn_draw, "SELECT": self.btn_select,
+            "PICK_CLOSE": self.btn_pick_close, "ADD_DOOR": self.btn_door,
+            "ADD_WINDOW": self.btn_window, "ADD_DAMPER": self.btn_damper,
+            "ADD_INDOOR_UNIT": self.btn_indoor_unit,
+        }
+        self._highlight_btn(buttons.get(mode))
+
     def action_delete_selected_wall(self):
         self.plan.delete_selected_wall()
 
@@ -2765,7 +2783,21 @@ class RoomDesignerDialog(QDialog):
         self.plan.update()
 
     def action_clear(self):
-        self.room = Room(name=self.room.name, height=self.room.height, wall_thickness=self.room.wall_thickness)
+        answer = QMessageBox.question(
+            self, "Clear room?",
+            "Clear all walls and placed components from this room?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        # Keep the canonical room object and identity while invalidating its
+        # geometry and placements through the normal synchronization path.
+        for collection in (
+            self.room.walls, self.room.openings, self.room.diffusers,
+            self.room.returns, self.room.dampers, self.room.indoor_units,
+            self.room.outdoor_units,
+        ):
+            collection.clear()
         self.start_draw_mode()
         self.update_ui_from_room()
 
