@@ -9007,6 +9007,7 @@ class App(QMainWindow):
                 system_cfm=cfm,
                 system_name=sys_name,
                 existing_room_data=item.get("cad_room_data"),
+                indoor_unit_id=item.get("indoor_unit_id"),
                 n_target_provider=selected_diffuser,
                 return_spec_provider=selected_return,
                 on_room_identity_resolved=lambda _room: (

@@ -98,6 +98,63 @@ def test_component_placements_round_trip_through_project_document():
     assert restored.indoor_units == [IndoorUnitPlacement(3.0, 3.5, 90)]
 
 
+def test_indoor_unit_identity_and_confirmation_survive_project_round_trip():
+    unit = IndoorUnitPlacement(
+        3.0, 3.5, 90, indoor_unit_id="equipment-canonical-17",
+        placement_method="manual", placement_verified=True)
+    room = Room(
+        canonical_room_id="room-canonical-4",
+        walls=[Wall(8, 0), Wall(6, 90), Wall(8, 180), Wall(6, 270)],
+        indoor_units=[unit])
+    document = create_project_document(
+        {"System A": {"cad_room_data": room.to_dict(),
+                      "model": "TEST-UNIT", "catalog": "TEST",
+                      "class_kbtu": 24, "total_btu": 24000,
+                      "sensible_btu": 18000, "cfm": 800, "esp": 0.5,
+                      "outdoor": 95, "fan": "High", "status": "test"}},
+        settings={"diffuser_application": "Supply", "diffuser_type": "4-way",
+                  "diffuser_max_nc": 35, "diffuser_max_dp_inwg": 0.1,
+                  "energy_hours_per_year": 2000, "energy_tariff": "0.1",
+                  "energy_currency": "USD", "diffuser_room_width_ft": 16,
+                  "diffuser_room_length_ft": 20,
+                  "diffuser_ceiling_height_ft": 9})
+    cart, _, _, _ = restore_project_state(document)
+    restored = Room.from_dict(cart["System A"]["cad_room_data"])
+    assert restored.indoor_units[0].indoor_unit_id == "equipment-canonical-17"
+    assert restored.indoor_units[0].placement_method == "manual"
+    assert restored.indoor_units[0].placement_verified is True
+
+
+def test_integrated_manual_placement_uses_canonical_equipment_id():
+    app = QApplication.instance() or QApplication([])
+    view = PlanView(equipment_indoor_unit_id="equipment-canonical-17")
+    view.set_room(Room(
+        canonical_room_id="room-canonical-4",
+        walls=[Wall(8, 0), Wall(6, 90), Wall(8, 180), Wall(6, 270)]))
+    assert view.add_indoor_unit_at(3.0, 3.0)
+    unit = view.room.indoor_units[0]
+    assert unit.indoor_unit_id == "equipment-canonical-17"
+    assert (unit.x_m, unit.y_m) == pytest.approx((3.0, 3.0))
+    assert unit.placement_verified is False
+    assert unit.placement_method == "manual"
+    view.close()
+    app.processEvents()
+
+
+def test_indoor_unit_move_clears_location_confirmation():
+    app = QApplication.instance() or QApplication([])
+    view = PlanView()
+    view.set_room(Room(
+        walls=[Wall(8, 0), Wall(6, 90), Wall(8, 180), Wall(6, 270)],
+        indoor_units=[IndoorUnitPlacement(
+            3, 3, indoor_unit_id="unit-1", placement_verified=True)]))
+    view.selected_component = ("indoor_unit", 0)
+    assert view.rotate_selected_component()
+    assert view.room.indoor_units[0].placement_verified is False
+    view.close()
+    app.processEvents()
+
+
 def test_plan_view_renders_new_component_symbols_offscreen(tmp_path):
     app = QApplication.instance() or QApplication([])
     room = Room(

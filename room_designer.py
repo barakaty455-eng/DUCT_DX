@@ -15,7 +15,7 @@ import sys
 import uuid
 from copy import deepcopy
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 os.environ["VTK_SILENCE_GET_VOID_POINTER_WARNINGS"] = "1"
 os.environ["QT_API"] = "pyside6"
@@ -221,11 +221,17 @@ class IndoorUnitPlacement:
     y_m: float
     rotation_deg: float = 0.0
     indoor_unit_id: str = field(default_factory=new_entity_id, compare=False)
+    placement_method: str = "manual"
+    placement_verified: bool = False
 
     def __post_init__(self):
         self.indoor_unit_id = str(self.indoor_unit_id).strip()
         if not self.indoor_unit_id:
             raise ValueError("Indoor Unit indoor_unit_id must be non-empty")
+        if self.placement_method not in {"automatic", "manual"}:
+            raise ValueError("Indoor Unit placement_method must be automatic or manual")
+        if not isinstance(self.placement_verified, bool):
+            raise ValueError("Indoor Unit placement_verified must be a boolean")
 
 
 @dataclass
@@ -467,7 +473,9 @@ class Room:
             "indoor_units": [
                 {"indoor_unit_id": item.indoor_unit_id,
                  "x_m": item.x_m, "y_m": item.y_m,
-                 "rotation_deg": item.rotation_deg, "anchor": "center"}
+                 "rotation_deg": item.rotation_deg, "anchor": "center",
+                 "placement_method": item.placement_method,
+                 "placement_verified": item.placement_verified}
                 for item in self.indoor_units
             ],
             "outdoor_units": [
@@ -618,6 +626,8 @@ class Room:
                 y_m=_center_saved_component(item, "indoor_unit")[1],
                 rotation_deg=float(item.get("rotation_deg", 0.0)),
                 indoor_unit_id=str(item["indoor_unit_id"]),
+                placement_method=str(item.get("placement_method", "manual")),
+                placement_verified=item.get("placement_verified", False),
             )
             for item in d.get("indoor_units", [])
         ]
@@ -692,11 +702,15 @@ class PlanView(QWidget):
     wall_selected = Signal(int)
     wall_double_clicked = Signal(int)
     mode_changed = Signal(str)
+    component_selection_changed = Signal(object)
 
-    def __init__(self, on_change_callback=None):
+    def __init__(self, on_change_callback=None, equipment_indoor_unit_id=None):
         super().__init__()
         self.room = default_cad_room()
         self.on_change = on_change_callback
+        self.equipment_indoor_unit_id = (
+            str(equipment_indoor_unit_id).strip()
+            if equipment_indoor_unit_id else None)
 
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -1088,14 +1102,32 @@ class PlanView(QWidget):
         return True
 
     def add_indoor_unit_at(self, x_m: float, y_m: float):
-        placement = IndoorUnitPlacement(round(x_m, 3), round(y_m, 3))
+        existing_index = next((index for index, item in enumerate(
+            self.room.indoor_units)
+            if self.equipment_indoor_unit_id
+            and item.indoor_unit_id == self.equipment_indoor_unit_id), None)
+        if existing_index is not None:
+            current = self.room.indoor_units[existing_index]
+            placement = replace(
+                current, x_m=round(x_m, 3), y_m=round(y_m, 3),
+                placement_verified=False)
+            index = existing_index
+        else:
+            placement = IndoorUnitPlacement(
+                round(x_m, 3), round(y_m, 3),
+                indoor_unit_id=self.equipment_indoor_unit_id or new_entity_id())
+            index = len(self.room.indoor_units)
         valid, self.last_component_placement_error = self._validate_component(
             "indoor_unit", placement, placement.x_m, placement.y_m,
-            placement.rotation_deg)
+            placement.rotation_deg, ignore_index=existing_index)
         if not valid:
             return False
-        self.room.indoor_units.append(placement)
-        self.selected_component = ("indoor_unit", len(self.room.indoor_units) - 1)
+        if existing_index is None:
+            self.room.indoor_units.append(placement)
+        else:
+            self.room.indoor_units[existing_index] = placement
+        self.selected_component = ("indoor_unit", index)
+        self.component_selection_changed.emit(self.selected_component)
         return True
 
     def _component_at_screen(self, pos):
@@ -1120,6 +1152,7 @@ class PlanView(QWidget):
             return False
         del items[index]
         self.selected_component = None
+        self.component_selection_changed.emit(None)
         if self.on_change:
             self.on_change()
         self.update()
@@ -1139,6 +1172,8 @@ class PlanView(QWidget):
         if not valid:
             return False
         item.rotation_deg = rotation
+        if kind == "indoor_unit":
+            item.placement_verified = False
         if self.on_change:
             self.on_change()
         self.update()
@@ -1179,6 +1214,7 @@ class PlanView(QWidget):
                 component = self._component_at_screen(pos)
                 if component is not None:
                     self.selected_component = component
+                    self.component_selection_changed.emit(component)
                     self.delete_selected_component()
                     return
                 for i, d in enumerate(self.room.diffusers):
@@ -1256,6 +1292,7 @@ class PlanView(QWidget):
                     self.update()
                     return
                 self.selected_component = None
+                self.component_selection_changed.emit(None)
 
                 # 2) Then check polygon vertices.
                 pts = self.room.points()
@@ -1390,6 +1427,8 @@ class PlanView(QWidget):
                 if valid:
                     changed = (item.x_m, item.y_m) != (nx, ny)
                     item.x_m, item.y_m = nx, ny
+                    if changed and kind == "indoor_unit":
+                        item.placement_verified = False
                     self._drag_component_changed |= changed
                 self.update()
             return
@@ -1933,6 +1972,7 @@ class RoomDesignerDialog(QDialog):
                  min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
                  system_id: str | None = None,
                  project_room_id: str | None = None,
+                 equipment_indoor_unit_id: str | None = None,
                  on_geometry_changed: Callable | None = None,
                  allow_demo_room: bool = False):
         super().__init__(parent)
@@ -1943,6 +1983,9 @@ class RoomDesignerDialog(QDialog):
         self.system_id = str(system_id or "")
         self.project_room_id = str(
             project_room_id or (room_data or {}).get("canonical_room_id") or "")
+        self.equipment_indoor_unit_id = (
+            str(equipment_indoor_unit_id).strip()
+            if equipment_indoor_unit_id else None)
         self.on_geometry_changed = on_geometry_changed
         self.n_target = n_target
         self.n_target_provider = n_target_provider
@@ -2184,6 +2227,8 @@ class RoomDesignerDialog(QDialog):
         return geometry.vertices, geometry.height_m
 
     def _mark_canonical_placements_stale(self, reason):
+        for placement in self.room.indoor_units:
+            placement.placement_verified = False
         if not self.room.canonical_room_id:
             return
         for placement in (*self.room.diffusers, *self.room.returns):
@@ -2256,6 +2301,11 @@ class RoomDesignerDialog(QDialog):
         self.btn_window = QPushButton("🪟 Place Window")
         self.btn_damper = QPushButton("Place Damper")
         self.btn_indoor_unit = QPushButton("Place Indoor Unit")
+        self.btn_confirm_unit = QPushButton("Confirm Unit Location")
+        self.btn_confirm_unit.setToolTip(
+            "Record the user's placement confirmation. Manufacturer dimensions "
+            "and service clearances must be checked separately.")
+        self.btn_confirm_unit.setEnabled(False)
         self.btn_outdoor_unit = QPushButton("Place Outdoor Unit (Site)")
         component_help = (
             "Click to place the component center; select and drag to move, "
@@ -2282,7 +2332,7 @@ class RoomDesignerDialog(QDialog):
         for widgets in (
             (self.btn_draw, self.btn_select, self.btn_pick_close, self.btn_del_wall,
              self.btn_door, self.btn_window, self.btn_damper, self.btn_undo, self.btn_redo),
-            (self.btn_indoor_unit, self.btn_outdoor_unit, self.btn_auto_dist,
+            (self.btn_indoor_unit, self.btn_confirm_unit, self.btn_outdoor_unit, self.btn_auto_dist,
              self.btn_fit, self.btn_clear, self.btn_export_dxf, self.chk_osnap, self.chk_ortho),
         ):
             row = QHBoxLayout()
@@ -2301,6 +2351,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_window.clicked.connect(self.set_window_mode)
         self.btn_damper.clicked.connect(self.set_damper_mode)
         self.btn_indoor_unit.clicked.connect(self.set_indoor_unit_mode)
+        self.btn_confirm_unit.clicked.connect(self.confirm_indoor_unit_location)
         self.btn_outdoor_unit.clicked.connect(self.prompt_add_outdoor_unit)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
@@ -2377,7 +2428,11 @@ class RoomDesignerDialog(QDialog):
         right_layout = QVBoxLayout(right_container)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.plan = PlanView(on_change_callback=self.on_canvas_modified)
+        self.plan = PlanView(
+            on_change_callback=self.on_canvas_modified,
+            equipment_indoor_unit_id=self.equipment_indoor_unit_id)
+        self.plan.component_selection_changed.connect(
+            self._update_indoor_unit_confirmation_state)
         self.plan.active_throw_m = self.active_throw_m
         self.plan.active_throw_basis = self.active_throw_basis
         self.plan.active_option_key = self.active_option_key
@@ -2464,6 +2519,16 @@ class RoomDesignerDialog(QDialog):
 
     def auto_distribute_diffusers(self):
         """Place diffusers evenly near the room center and clear of the walls."""
+        if self.equipment_indoor_unit_id:
+            matching_units = [
+                unit for unit in self.room.indoor_units
+                if unit.indoor_unit_id == self.equipment_indoor_unit_id]
+            if len(matching_units) != 1 or not matching_units[0].placement_verified:
+                QMessageBox.warning(
+                    self, "Indoor Unit location not confirmed",
+                    "Place and confirm the selected Indoor Unit location before "
+                    "automatic diffuser distribution.")
+                return None
         validation_errors = self.room.validate()
         if validation_errors:
             QMessageBox.warning(
@@ -2751,6 +2816,44 @@ class RoomDesignerDialog(QDialog):
         self.plan.mode = "ADD_INDOOR_UNIT"
         self._highlight_btn(self.btn_indoor_unit)
         self.plan.setFocus()
+
+    def _update_indoor_unit_confirmation_state(self, selection):
+        valid = (isinstance(selection, tuple) and len(selection) == 2
+                 and selection[0] == "indoor_unit"
+                 and 0 <= selection[1] < len(self.room.indoor_units))
+        self.btn_confirm_unit.setEnabled(bool(valid))
+
+    def confirm_indoor_unit_location(self):
+        selected = self.plan.selected_component
+        if (not selected or selected[0] != "indoor_unit"
+                or not 0 <= selected[1] < len(self.room.indoor_units)):
+            QMessageBox.warning(
+                self, "Select an Indoor Unit",
+                "Select the placed Indoor Unit before confirming its location.")
+            return False
+        unit = self.room.indoor_units[selected[1]]
+        valid, reason = self.plan._validate_component(
+            "indoor_unit", unit, unit.x_m, unit.y_m, unit.rotation_deg,
+            ignore_index=selected[1])
+        if not valid:
+            QMessageBox.warning(self, "Invalid Indoor Unit location", reason)
+            return False
+        answer = QMessageBox.question(
+            self, "Confirm Indoor Unit location",
+            "Confirm this manual location for the selected equipment? The room "
+            "symbol footprint is not a verified manufacturer equipment outline. "
+            "Check the manufacturer's installation dimensions, service access, "
+            "ceiling/structure, and duct connection separately. This records a "
+            "user placement confirmation; it is not engineering approval.",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        if answer != QMessageBox.Yes:
+            return False
+        unit.placement_method = "manual"
+        unit.placement_verified = True
+        if self.on_canvas_modified:
+            self.on_canvas_modified()
+        self.plan.update()
+        return True
 
     def _highlight_btn(self, target):
         for b in (self.btn_draw, self.btn_select, self.btn_pick_close,
