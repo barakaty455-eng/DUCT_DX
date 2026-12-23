@@ -679,7 +679,7 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
         dynamic_pressure_inwg=dynamic_pa / PA_PER_IN_WG,
         pressure_loss_pa=pressure_pa,
         pressure_loss_inwg=pressure_pa / PA_PER_IN_WG,
-        coefficient_source=fitting.coefficient.source,
+        coefficient_source=CoefficientSource(fitting.coefficient.source),
         source_reference=fitting.coefficient.source_reference,
         status=status,
         applicability_status=applicability.status,
