@@ -79,6 +79,8 @@ class CadRoomSynchronization:
     system_id: str
     mappings: tuple[CadRoomMapping, ...]
     project_key: str | None = None
+    revision_source_room_ids: tuple[str, ...] | None = None
+    revision_complete: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.cad_import, CadImport):
@@ -93,6 +95,19 @@ class CadRoomSynchronization:
             raise CadRoomSynchronizationError("CAD source room IDs must be unique.")
         if len(canonical_ids) != len(set(canonical_ids)):
             raise CadRoomSynchronizationError("Canonical project room IDs must be unique.")
+        manifest = self.revision_source_room_ids
+        if manifest is not None:
+            manifest = tuple(str(value).strip() for value in manifest)
+            if any(not value for value in manifest) or len(manifest) != len(set(manifest)):
+                raise CadRoomSynchronizationError(
+                    "revision_source_room_ids must contain unique non-empty source room IDs.")
+            if not set(source_ids).issubset(manifest):
+                raise CadRoomSynchronizationError(
+                    "Every mapped CAD source room must appear in the revision manifest.")
+            object.__setattr__(self, "revision_source_room_ids", manifest)
+        elif self.revision_complete:
+            raise CadRoomSynchronizationError(
+                "A complete CAD revision requires revision_source_room_ids.")
 
 
 @dataclass(frozen=True)
@@ -137,8 +152,8 @@ def synchronize_cad_rooms(
 
     Validation completes before mutating the registry.  Existing canonical IDs
     are updated in place; new IDs are created exactly as supplied by the
-    explicit mapping.  A source missing from a later revision is marked stale
-    rather than removed.
+    explicit mapping. A source is marked stale only when the caller supplies
+    a complete revision manifest; partial mapping batches never imply deletion.
     """
     drawing_id, session_id, revision, fingerprint = _identity_fields(request.identity)
     if request.project_key is not None and service.project_key not in (None, request.project_key):
@@ -240,11 +255,11 @@ def synchronize_cad_rooms(
 
         stale: list[str] = []
         current_scope = (drawing_id, session_id)
-        incoming = {item.source_room_id for item in request.mappings}
-        for room in service.list_rooms(request.system_id):
-            cad = (service.relationship(room.project_room_id).get("source_mappings") or {}).get("cad") or {}
-            if cad.get("source_id") not in incoming:
-                if (cad.get("source_drawing"), cad.get("source_session")) == current_scope:
+        incoming = set(request.revision_source_room_ids or ())
+        if request.revision_complete:
+            for room in service.list_rooms(request.system_id):
+                cad = (service.relationship(room.project_room_id).get("source_mappings") or {}).get("cad") or {}
+                if (cad.get("source_drawing"), cad.get("source_session")) == current_scope and cad.get("source_id") not in incoming:
                     record = service.relationship(room.project_room_id)
                     updated = dict(record.get("source_mappings") or {})
                     updated["cad"] = {**cad, "status": "stale",
