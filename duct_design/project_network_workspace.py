@@ -43,6 +43,7 @@ class ProjectNetworkWorkspace(QWidget):
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
+    catalog_fitting_edit_requested = Signal(str, str, object)
     airflow_allocation_edit_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -90,6 +91,10 @@ class ProjectNetworkWorkspace(QWidget):
         self.edit_fittings_button.setEnabled(False)
         self.edit_fittings_button.clicked.connect(self._edit_selected_fittings)
         actions.addWidget(self.edit_fittings_button)
+        self.catalog_fitting_button = QPushButton("Select Catalog Fitting")
+        self.catalog_fitting_button.setEnabled(False)
+        self.catalog_fitting_button.clicked.connect(self._select_project_catalog_fitting)
+        actions.addWidget(self.catalog_fitting_button)
         self.edit_return_button = QPushButton("Edit Selected Return Airflow (CFM)")
         self.edit_return_button.setObjectName("editReturnAirflowButton")
         self.edit_return_button.setEnabled(False)
@@ -328,15 +333,22 @@ class ProjectNetworkWorkspace(QWidget):
                     f"{segment_id} · {segment.get('start_node_id')} → "
                     f"{segment.get('end_node_id')}"
                 )
+                catalog = self._mapping(segment.get("fitting_catalog"))
+                fitting_detail = (
+                    f"Catalog fitting: {catalog.get('fitting_id')}\n"
+                    f"Reference section: {catalog.get('reference_section')}\n"
+                    "Coefficient remains provisional. See calculation results for source and loss."
+                    if catalog else
+                    f"Aggregate fitting K: {segment.get('fitting_k')}\n"
+                    "Aggregate K provenance is not recorded as fitting-specific catalog evidence."
+                )
                 detail = (
                     f"Segment: {segment_id}\nStart node: {segment.get('start_node_id')}\n"
                     f"End node: {segment.get('end_node_id')}\n"
                     f"Length: {segment.get('length_ft')} ft\n"
                     f"Airflow: {segment.get('airflow_cfm')} CFM\n"
                     f"Width × height: {segment.get('width_in')} × {segment.get('height_in')} in\n"
-                    f"Aggregate fitting K: {segment.get('fitting_k')}\n"
-                    "Aggregate K provenance: not recorded as fitting-specific catalog evidence; "
-                    "verify the source before design release."
+                    + fitting_detail
                 )
                 self._item(segment_group, label, "", detail)
 
@@ -757,6 +769,7 @@ class ProjectNetworkWorkspace(QWidget):
             self.remove_mapping_button.setEnabled(False)
             self.map_return_button.setEnabled(False)
             self.edit_fittings_button.setEnabled(False)
+            self.catalog_fitting_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
@@ -768,6 +781,7 @@ class ProjectNetworkWorkspace(QWidget):
             bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
         )
         self.edit_fittings_button.setEnabled(bool(network_id))
+        self.catalog_fitting_button.setEnabled(bool(network_id))
         relationship_payload = current.data(0, Qt.UserRole + 1)
         self.confirm_mapping_button.setEnabled(
             isinstance(relationship_payload, Mapping)
@@ -896,6 +910,39 @@ class ProjectNetworkWorkspace(QWidget):
         dialog = FittingInputEditorDialog(network_for_editor, fittings, parent=self)
         if dialog.exec() == QDialog.Accepted:
             self.fitting_inputs_edit_requested.emit(network_id, dialog.fittings)
+
+    def _select_project_catalog_fitting(self):
+        from .catalog_fitting import catalog_selection_from_mapping
+        from .catalog_fitting_dialog import CatalogFittingDialog
+
+        item = self.network_tree.currentItem()
+        network_id = str(item.data(0, Qt.UserRole + 2) or "") if item else ""
+        entry = self._mapping(self._mapping(self._network_state.get("networks")).get(network_id))
+        network = self._mapping(entry.get("network"))
+        segments = self._mapping_by_id(network.get("segments"), "segment_id")
+        if not segments:
+            return
+        segment_id, accepted = QInputDialog.getItem(
+            self, "Catalog fitting", "Network segment", sorted(segments), 0, False
+        )
+        if not accepted:
+            return
+        segment = segments[segment_id]
+        try:
+            selection = catalog_selection_from_mapping(segment.get("fitting_catalog"))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Catalog fitting invalid", str(exc))
+            return
+        dialog = CatalogFittingDialog(self, selection=selection)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        if segment.get("fitting_k") is not None and QMessageBox.question(
+            self, "Replace manual K",
+            "This selection replaces the segment's manual K. Continue?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        self.catalog_fitting_edit_requested.emit(network_id, segment_id, dialog.selection)
 
 
 

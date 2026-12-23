@@ -126,7 +126,10 @@ def _reference_velocity_fpm(fitting: FittingInput) -> float:
             "USER_DEFINED reference velocity requires reference_velocity_fpm."
         )
     area_m2 = _reference_area(fitting.geometry, reference)
-    return fitting.airflow_cfm * CFM_TO_M3_S / area_m2 / FPM_TO_M_S
+    conversion = fitting.airflow_conversion_m3_s_per_cfm
+    if conversion is not None and not _positive(conversion):
+        raise FittingCalculationError("Airflow conversion must be finite and positive.")
+    return fitting.airflow_cfm * (CFM_TO_M3_S if conversion is None else conversion) / area_m2 / FPM_TO_M_S
 
 
 def _pressure_loss_uncertainty(

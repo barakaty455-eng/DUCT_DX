@@ -117,18 +117,20 @@ def _size_segment(
     segment_id: str,
     airflow_cfm: float,
     length_ft: float,
-    fitting_k: float,
+    fitting_k: float | None,
     width_in: float | None,
     height_in: float | None,
     options: DuctDesignOptions,
     duct_shape: DuctShape = DuctShape.RECTANGULAR,
     diameter_in: float | None = None,
+    fitting_catalog=None,
 ) -> DuctSizingResult | RoundDuctResult:
     existing_input = DuctSegmentInput(
         tag=segment_id,
         airflow_cfm=airflow_cfm,
         length_ft=length_ft,
         fitting_k=fitting_k,
+        fitting_catalog=fitting_catalog,
     )
     if DuctShape(duct_shape) is DuctShape.ROUND:
         if width_in is not None or height_in is not None:
@@ -149,7 +151,7 @@ def _size_segment(
         )
         round_input = RoundDuctInput(
             tag=segment_id, airflow_cfm=airflow_cfm,
-            length_ft=length_ft, fitting_k=fitting_k,
+            length_ft=length_ft, fitting_k=fitting_k, fitting_catalog=fitting_catalog,
         )
         result = (
             evaluate_round_duct(round_input, diameter_in, round_options)
@@ -325,6 +327,7 @@ def calculate_duct_network(
                     options,
                     duct_shape,
                     segment.diameter_in,
+                    segment.fitting_catalog,
                 )
             except (DuctDesignCalculationError, ArithmeticError) as exc:
                 local_diagnostics.append(NetworkDiagnostic(

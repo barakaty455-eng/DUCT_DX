@@ -99,7 +99,10 @@ def _validate_supply_network(network: DuctNetwork) -> NetworkValidationResult:
             error("invalid_segment_length", f"Segment {segment.segment_id} length must be finite and positive.", segment.segment_id)
         if segment.airflow_cfm is not None and not _finite_nonnegative(segment.airflow_cfm):
             error("invalid_segment_airflow", f"Segment {segment.segment_id} airflow must be finite and non-negative.", segment.segment_id)
-        if not _finite_nonnegative(segment.fitting_k):
+        if segment.fitting_catalog is not None:
+            if segment.fitting_k is not None:
+                error("conflicting_fitting_sources", f"Segment {segment.segment_id} specifies both manual K and a catalog fitting.", segment.segment_id)
+        elif not _finite_nonnegative(segment.fitting_k):
             error("invalid_fitting_k", f"Segment {segment.segment_id} fitting K must be finite and non-negative.", segment.segment_id)
         try:
             shape = DuctShape(segment.duct_shape)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .engine import (
     _candidate_dimensions,
@@ -104,10 +104,15 @@ def search_target_friction(request: TargetFrictionSearchRequest) -> TargetFricti
         )
 
     segment = validate_design_inputs((request.segment,), request.options)[0]
+    sizing_segment = replace(segment, fitting_k=0.0, fitting_catalog=None) if segment.fitting_catalog else segment
     candidates: list[TargetFrictionSearchResult] = []
     for width, height in _candidate_dimensions(request.options):
+        if segment.fitting_catalog is not None:
+            from .catalog_fitting import matches_catalog_section
+            if not matches_catalog_section(segment.fitting_catalog, width_in=width, height_in=height):
+                continue
         sizing_result = evaluate_rectangular_duct(
-            segment, width, height, request.options
+            sizing_segment, width, height, request.options
         )
         if sizing_result.velocity_fpm > request.options.max_velocity_fpm:
             continue
@@ -124,6 +129,10 @@ def search_target_friction(request: TargetFrictionSearchRequest) -> TargetFricti
         )
 
     if not candidates:
+        if segment.fitting_catalog is not None:
+            raise DuctDesignCalculationError(
+                "Catalog reference section is outside the permitted sizing grid or design limits."
+            )
         raise DuctDesignCalculationError(
             f"No rectangular duct size within {request.options.min_width_in:g}–"
             f"{request.options.max_width_in:g} in width and "
@@ -141,4 +150,11 @@ def search_target_friction(request: TargetFrictionSearchRequest) -> TargetFricti
             item.height_in,
         ),
     )
+    if segment.fitting_catalog is not None:
+        from .catalog_fitting import apply_catalog_fitting
+        from .engine import air_properties, duct_airflow_conversion
+        density, _ = air_properties(request.options.air_temperature_c, request.options.absolute_pressure_kpa)
+        selected = replace(selected, sizing_result=apply_catalog_fitting(
+            selected.sizing_result, segment.fitting_catalog, density, duct_airflow_conversion()
+        ))
     return selected

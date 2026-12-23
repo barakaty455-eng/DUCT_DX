@@ -46,6 +46,7 @@ class NetworkTerminalInput:
     height_in: float | None = None
     fitting_k: float = 0.0
     pressure_loss_inwg: float | None = None
+    fitting_catalog: Any = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +192,7 @@ def build_network_from_equipment(
             segment_id=f"{item.terminal_id}:DUCT", start_node_id=source_id,
             end_node_id=node_id, length_ft=item.length_ft, airflow_cfm=None,
             width_in=item.width_in, height_in=item.height_in, fitting_k=item.fitting_k,
+            fitting_catalog=item.fitting_catalog,
         ))
         duct_terminals.append(DuctTerminal(
             item.terminal_id, node_id, airflow, item.room_id, pressure_loss,
@@ -261,7 +263,8 @@ def calculate_integrated_network(
     critical = analyze_critical_path(network, result)
     esp = verify_equipment_esp(equipment, critical, tolerance_inwg=esp_tolerance_inwg)
     legacy_k_segments = tuple(
-        segment.segment_id for segment in network.segments if segment.fitting_k > 0
+        segment.segment_id for segment in network.segments
+        if (segment.fitting_k is not None and segment.fitting_k > 0) or segment.fitting_catalog is not None
     )
     if legacy_k_segments:
         esp = replace(

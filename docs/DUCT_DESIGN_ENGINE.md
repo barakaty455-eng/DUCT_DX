@@ -401,3 +401,34 @@ missing. The orchestrator includes typed fitting loss once in network paths
 and fan budgets, but downgrades the fan result to `PRELIMINARY` when coefficient
 or interaction evidence is incomplete. Fixed-flow balancing remains a
 requirement estimate, not a damper setting or airflow redistribution solver.
+
+## Catalog fitting selection
+
+The independent sizing table and Project Networks workspace offer **Select
+catalog fitting**. Choose a stable fitting ID, identify whether the sized
+segment represents the inlet or outlet, and enter the actual fitting geometry.
+The section must match the coefficient's declared reference section and the
+sized duct dimensions. Automatic sizing is constrained to that section and
+must still satisfy the design limits and size grid. Use manual K to return to
+the legacy aggregate input. Replacing a manual value requires confirmation.
+
+The resolver reads the existing SQLite catalog through `DuctCatalogRepository`
+and calls the existing fitting-loss calculator. It preserves the coefficient,
+reference velocity, velocity pressure, loss, source workbook, sheet, row and
+workbook checksum in the sizing result. Project reports include the trace.
+Catalog coefficients remain **PROVISIONAL**. They do not establish final
+engineering approval or fan suitability.
+
+The segment workflow supports single-flow round and rectangular elbows with
+the documented angle and radius ratio where applicable, and the catalog's
+ER4-1 contraction with both sections supplied. Ambiguous branch references,
+formula-only entries, unsupported fitting types and unhandled source
+restrictions require separate engineering review and cannot be applied here.
+A segment cannot combine a manual K, a catalog selection or separate typed
+fitting inputs. Multiple fittings on the same segment remain supported through
+the existing typed fitting workflow when no catalog selection is assigned.
+
+Selections are saved with their geometry and identity. Recalculation resolves
+the catalog again. Editing a selection clears the displayed sizing result or
+recalculates the canonical P4 network. Catalog reads run on a worker, although
+the initiating calculation waits for the read.

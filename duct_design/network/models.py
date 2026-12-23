@@ -3,9 +3,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from ..engine import DuctSizingResult
 from ..round import RoundDuctResult
+
+if TYPE_CHECKING:
+    from ..catalog_fitting import CatalogFittingSelection
 
 
 class NodeType(StrEnum):
@@ -81,9 +85,15 @@ class DuctNetworkSegment:
     airflow_cfm: float | None = None
     width_in: float | None = None
     height_in: float | None = None
-    fitting_k: float = 0.0
+    fitting_k: float | None = 0.0
     duct_shape: DuctShape = DuctShape.RECTANGULAR
     diameter_in: float | None = None
+    fitting_catalog: CatalogFittingSelection | None = None
+
+    def __post_init__(self):
+        if self.fitting_catalog is not None:
+            from ..catalog_fitting import catalog_selection_from_mapping
+            object.__setattr__(self, "fitting_catalog", catalog_selection_from_mapping(self.fitting_catalog))
 
 
 @dataclass(frozen=True)

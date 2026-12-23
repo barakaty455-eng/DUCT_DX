@@ -1083,6 +1083,9 @@ class App(QMainWindow):
         self.duct_design_page.fitting_inputs_edit_requested.connect(
             self._on_p4_fitting_inputs_edit_requested
         )
+        self.duct_design_page.catalog_fitting_edit_requested.connect(
+            self._on_p4_catalog_fitting_edit_requested
+        )
         self.duct_design_page.airflow_allocation_edit_requested.connect(
             self._on_p4_airflow_allocation_edit_requested
         )
@@ -2418,6 +2421,29 @@ class App(QMainWindow):
         return True
 
 
+
+    def _on_p4_catalog_fitting_edit_requested(self, network_id, segment_id, selection):
+        from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+        ctx = self._equipment_context()
+        try:
+            result = recalculate_p4_network(
+                ctx, self._p4_state, network_id=network_id,
+                catalog_fitting_updates={segment_id: selection},
+                cad_drawings=self._current_cad_drawing_contexts() or None,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            self.status.setText(f"Catalog fitting update blocked: {exc}")
+            QMessageBox.warning(self, "Catalog Fitting Update Blocked", str(exc))
+            return False
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText("Catalog fitting recorded. Review provisional coefficient applicability.")
+        return True
 
     def _on_p4_fitting_inputs_edit_requested(
         self, network_id: str, fittings: tuple

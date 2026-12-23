@@ -7,7 +7,7 @@ authoritative network calculation, and atomic P4-state result recording.
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
 from diffuser_selection import DiffuserSelectionResult, DiffuserSelectionStatus
@@ -469,6 +469,7 @@ def recalculate_p4_network(
     routed_cad_package: Any | None = None,
     fan_boundary: FanBoundaryInput | None = None,
     cad_drawings: tuple[CadDrawingContext, ...] | None = None,
+    catalog_fitting_updates: Mapping[str, Any] | None = None,
 ) -> CadP4ApplicationResult:
     """Recalculate one saved canonical P4 network from current project inputs.
 
@@ -485,6 +486,24 @@ def recalculate_p4_network(
     network = by_id.get(target_id)
     if network is None:
         raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
+    if catalog_fitting_updates:
+        from duct_design.catalog_fitting import CatalogFittingSelection, catalog_selection_from_mapping
+
+        segment_ids = {segment.segment_id for segment in network.segments}
+        if set(catalog_fitting_updates) - segment_ids:
+            raise CadP4ApplicationError("Catalog fitting update references an unknown segment.")
+        selections = {
+            key: catalog_selection_from_mapping(value)
+            for key, value in catalog_fitting_updates.items()
+        }
+        if any(not isinstance(value, CatalogFittingSelection) for value in selections.values()):
+            raise CadP4ApplicationError("A catalog fitting update requires an explicit selection.")
+        network = replace(network, segments=tuple(
+            replace(segment, fitting_k=None, fitting_catalog=selections[segment.segment_id])
+            if segment.segment_id in selections else segment
+            for segment in network.segments
+        ))
+        networks = tuple(network if item.network_id == target_id else item for item in networks)
     system_id = network_system_ids[target_id]
     effective_cad_drawings = (
         tuple(cad_drawings)
@@ -560,6 +579,12 @@ def recalculate_p4_network(
             room_layouts_by_system=room_layouts_by_system,
             cad_drawings=effective_cad_drawings,
         )
+        if catalog_fitting_updates and not outcome.engineering_result.network_result.validation.is_valid:
+            errors = outcome.engineering_result.network_result.validation.diagnostics
+            raise CadP4ApplicationError(
+                "Catalog fitting update failed network validation: "
+                + "; ".join(item.message for item in errors)
+            )
         record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
         ctx.unified_dependencies.clear()

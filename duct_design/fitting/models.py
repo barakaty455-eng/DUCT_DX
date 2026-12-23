@@ -182,6 +182,7 @@ class FittingInput:
     reference_velocity_standard_uncertainty_fpm: float | None = None
     uncertainties_independent: bool | None = None
     distance_along_segment_in: float | None = None
+    airflow_conversion_m3_s_per_cfm: float | None = None
 
 
 @dataclass(frozen=True)

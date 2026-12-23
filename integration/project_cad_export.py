@@ -1021,11 +1021,12 @@ class DuctSegmentSnapshot:
     airflow_cfm: float | None = None
     width_in: float | None = None
     height_in: float | None = None
-    fitting_k: float = 0.0
+    fitting_k: float | None = 0.0
     cad_ref: CadSpatialGeometryRef | None = None
     geometry_availability: DataAvailability = DataAvailability.CAD_GEOMETRY_UNAVAILABLE
     duct_shape: str = "RECTANGULAR"
     diameter_in: float | None = None
+    fitting_catalog: Mapping[str, FrozenValue] | None = None
 
     def __post_init__(self) -> None:
         for req_name in ("segment_id", "start_node_id", "end_node_id"):
@@ -1034,7 +1035,13 @@ class DuctSegmentSnapshot:
         object.__setattr__(self, "airflow_cfm", _optional_finite_float(self.airflow_cfm, "airflow_cfm"))
         object.__setattr__(self, "width_in", _optional_finite_float(self.width_in, "width_in"))
         object.__setattr__(self, "height_in", _optional_finite_float(self.height_in, "height_in"))
-        object.__setattr__(self, "fitting_k", _finite_float(self.fitting_k, "fitting_k"))
+        object.__setattr__(self, "fitting_k", _optional_finite_float(self.fitting_k, "fitting_k"))
+        if self.fitting_catalog is not None:
+            if self.fitting_k is not None:
+                raise ValueError("A catalog fitting cannot be combined with manual K.")
+            object.__setattr__(self, "fitting_catalog", _freeze_mapping(self.fitting_catalog, "fitting_catalog"))
+        elif self.fitting_k is None:
+            raise ValueError("A missing manual K requires a catalog fitting.")
         shape = _require_text(self.duct_shape, "duct_shape").upper()
         if shape not in {"RECTANGULAR", "ROUND"}:
             raise ValueError("duct_shape must be RECTANGULAR or ROUND.")
@@ -2892,7 +2899,8 @@ def build_project_cad_export_snapshot(
                     else calculated_segment.get("height_in"),
                     "segment.height_in",
                 ),
-                fitting_k=_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
+                fitting_k=_optional_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
+                fitting_catalog=segment.get("fitting_catalog"),
                 duct_shape=_require_text(segment.get("duct_shape") or "RECTANGULAR", "segment.duct_shape"),
                 diameter_in=_optional_finite_float(
                     segment.get("diameter_in") if segment.get("diameter_in") is not None

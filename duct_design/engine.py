@@ -7,10 +7,13 @@ SMACNA-compliance check; see ``docs/DUCT_DESIGN_ENGINE.md``.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import Iterable
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Iterable
 
 from .catalog import DuctCatalogRepository
+
+if TYPE_CHECKING:
+    from .catalog_fitting import CatalogFittingSelection, CatalogFittingTrace
 
 CFM_TO_M3_S = 0.0004719474432
 FT_TO_M = 0.3048
@@ -19,6 +22,12 @@ PA_PER_IN_WG = 249.08891
 PA_PER_100FT_TO_IN_WG = 30.48 / PA_PER_IN_WG
 AIR_GAS_CONSTANT = 287.05  # J/(kg K), dry air
 _DUCT_CATALOG = DuctCatalogRepository()
+
+
+def duct_airflow_conversion() -> float:
+    """Return the conversion used by the duct section calculation."""
+    lps_per_cfm = _DUCT_CATALOG.get_conversion_factor("L/s per cfm")
+    return lps_per_cfm / 1000.0 if lps_per_cfm is not None else CFM_TO_M3_S
 
 
 class DuctDesignCalculationError(ValueError):
@@ -32,7 +41,8 @@ class DuctSegmentInput:
     tag: str
     airflow_cfm: float
     length_ft: float
-    fitting_k: float = 0.0
+    fitting_k: float | None = 0.0
+    fitting_catalog: CatalogFittingSelection | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +83,7 @@ class DuctSizingResult:
     total_modeled_loss_inwg: float
     velocity_pressure_inwg: float
     warnings: tuple[str, ...] = ()
+    catalog_fitting: CatalogFittingTrace | None = None
 
 
 def _finite_positive(name: str, value: float, *, allow_zero: bool = False) -> None:
@@ -97,14 +108,10 @@ def validate_design_inputs(
         tag = row.tag.strip() or f"Segment {i}"
         _finite_positive(f"{tag}: airflow", row.airflow_cfm)
         _finite_positive(f"{tag}: length", row.length_ft)
-        _finite_positive(f"{tag}: fitting K", row.fitting_k, allow_zero=True)
+        from .catalog_fitting import validate_fitting_source
+        validate_fitting_source(row.fitting_k, row.fitting_catalog)
     normalized_rows = tuple(
-        DuctSegmentInput(
-            row.tag.strip() or f"Segment {i}",
-            row.airflow_cfm,
-            row.length_ft,
-            row.fitting_k,
-        )
+        replace(row, tag=row.tag.strip() or f"Segment {i}")
         for i, row in enumerate(rows, start=1)
     )
     normalized_tags = [row.tag for row in normalized_rows]
@@ -251,12 +258,12 @@ def evaluate_rectangular_duct(
     _finite_positive("duct height", height_in)
     _finite_positive("airflow", segment.airflow_cfm)
     _finite_positive("duct length", segment.length_ft)
-    _finite_positive("fitting K", segment.fitting_k, allow_zero=True)
+    from .catalog_fitting import apply_catalog_fitting, validate_fitting_source
+    manual_k = validate_fitting_source(segment.fitting_k, segment.fitting_catalog)
 
     width_m, height_m = width_in * IN_TO_M, height_in * IN_TO_M
     area_m2 = width_m * height_m
-    lps_per_cfm = _DUCT_CATALOG.get_conversion_factor("L/s per cfm")
-    cfm_to_m3_s = (lps_per_cfm / 1000.0) if lps_per_cfm is not None else CFM_TO_M3_S
+    cfm_to_m3_s = duct_airflow_conversion()
     flow_m3_s = segment.airflow_cfm * cfm_to_m3_s
     velocity_m_s = flow_m3_s / area_m2
     eq_d_m = rectangular_equivalent_diameter_m(width_m, height_m)
@@ -283,7 +290,7 @@ def evaluate_rectangular_duct(
     dynamic_eq_pa = 0.5 * density * eq_velocity_m_s**2
     length_m = segment.length_ft * FT_TO_M
     straight_loss_pa = friction_factor * (length_m / eq_d_m) * dynamic_eq_pa
-    fitting_loss_pa = segment.fitting_k * dynamic_rect_pa
+    fitting_loss_pa = manual_k * dynamic_rect_pa
     gradient_pa_m = straight_loss_pa / length_m
     friction_rate = gradient_pa_m * PA_PER_100FT_TO_IN_WG
     velocity_pressure = dynamic_rect_pa / PA_PER_IN_WG
@@ -292,7 +299,7 @@ def evaluate_rectangular_duct(
         if transitional
         else ()
     )
-    return DuctSizingResult(
+    result = DuctSizingResult(
         tag=segment.tag,
         airflow_cfm=segment.airflow_cfm,
         length_ft=segment.length_ft,
@@ -311,6 +318,9 @@ def evaluate_rectangular_duct(
         velocity_pressure_inwg=velocity_pressure,
         warnings=warnings,
     )
+    if segment.fitting_catalog is not None:
+        return apply_catalog_fitting(result, segment.fitting_catalog, density, cfm_to_m3_s)
+    return result
 
 
 def _candidate_dimensions(options: DuctDesignOptions):
@@ -332,20 +342,29 @@ def size_rect(segment: DuctSegmentInput, options: DuctDesignOptions) -> DuctSizi
     """Choose the smallest-area grid size meeting both velocity and friction limits."""
     validate_design_inputs((segment,), options)
     candidates: list[DuctSizingResult] = []
+    sizing_segment = replace(segment, fitting_k=0.0, fitting_catalog=None) if segment.fitting_catalog else segment
     for width, height in _candidate_dimensions(options):
-        result = evaluate_rectangular_duct(segment, width, height, options)
+        if segment.fitting_catalog is not None:
+            from .catalog_fitting import matches_catalog_section
+            if not matches_catalog_section(segment.fitting_catalog, width_in=width, height_in=height):
+                continue
+        result = evaluate_rectangular_duct(sizing_segment, width, height, options)
         if (
             result.velocity_fpm <= options.max_velocity_fpm
             and result.friction_rate_inwg_100ft <= options.max_friction_inwg_100ft
         ):
             candidates.append(result)
     if not candidates:
+        if segment.fitting_catalog is not None:
+            raise DuctDesignCalculationError(
+                "Catalog reference section is outside the permitted sizing grid or design limits."
+            )
         raise DuctDesignCalculationError(
             f"No size within {options.min_width_in:g}–{options.max_width_in:g} in width and "
             f"{options.min_height_in:g}–{options.max_height_in:g} in height meets both limits. "
             "Expand the size range or relax a design criterion."
         )
-    return min(
+    result = min(
         candidates,
         key=lambda item: (
             item.area_sq_in,
@@ -353,6 +372,11 @@ def size_rect(segment: DuctSegmentInput, options: DuctDesignOptions) -> DuctSizi
             item.total_modeled_loss_inwg,
         ),
     )
+    if segment.fitting_catalog is not None:
+        from .catalog_fitting import apply_catalog_fitting
+        density, _ = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
+        return apply_catalog_fitting(result, segment.fitting_catalog, density, duct_airflow_conversion())
+    return result
 
 
 def run_design(

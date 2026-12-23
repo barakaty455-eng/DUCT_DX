@@ -76,6 +76,12 @@ def export_project_network_report(entry: Mapping, path: str | Path) -> Path:
             sizing.get("straight_friction_loss_inwg"), sizing.get("fitting_loss_inwg"),
             sizing.get("total_modeled_loss_inwg"), segment.get("validation_status"), None,
         ))
+        if sizing.get("catalog_fitting"):
+            rows.append((
+                "Catalog fitting (included in segment)", segment.get("segment_id"),
+                None, None, None, None,
+                json.dumps(sizing["catalog_fitting"], ensure_ascii=False, sort_keys=True), None,
+            ))
     for fitting in snapshot.get("fitting_results") or ():
         rows.append((
             "Typed fitting (included in segment)", fitting.get("fitting_id"), None,
@@ -125,8 +131,10 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         sizing = item.sizing_result
         segment_status = item.validation_status.value
         source_segment = segment_by_id.get(item.segment_id)
-        if source_segment is not None and source_segment.fitting_k > 0:
+        if source_segment is not None and source_segment.fitting_k is not None and source_segment.fitting_k > 0:
             segment_status += " / LEGACY ΣK UNVERIFIED"
+        if sizing and sizing.catalog_fitting:
+            segment_status += " / PROVISIONAL CATALOG"
         rows.append((
             "Duct segment", item.segment_id, item.calculated_airflow_cfm,
             sizing.straight_friction_loss_inwg if sizing else None,
@@ -134,6 +142,12 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
             sizing.total_modeled_loss_inwg if sizing else None,
             segment_status, None,
         ))
+        if sizing and sizing.catalog_fitting:
+            rows.append((
+                "Catalog fitting (included in segment)", item.segment_id, None,
+                None, sizing.fitting_loss_inwg, None,
+                json.dumps(to_primitive(sizing.catalog_fitting), sort_keys=True), None,
+            ))
     for item in result.fitting_results:
         details = [
             item.status.value,
@@ -174,7 +188,7 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         legacy_k_segments = tuple(
             segment.segment_id
             for segment in result.network.segments
-            if segment.fitting_k > 0
+            if segment.fitting_k is not None and segment.fitting_k > 0
         )
         if legacy_k_segments:
             path_status += " / LEGACY ΣK UNVERIFIED"

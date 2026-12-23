@@ -130,6 +130,8 @@ class AddFittingInputDialog(QDialog):
         for segment in segments:
             if not isinstance(segment, Mapping) or not segment.get("segment_id"):
                 continue
+            if segment.get("fitting_catalog") is not None:
+                continue
             try:
                 legacy_k = float(segment.get("fitting_k") or 0.0)
             except (TypeError, ValueError):

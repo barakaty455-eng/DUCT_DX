@@ -312,10 +312,10 @@ def assess_routed_network_engineering(
             segment_id=segment_id, start_node_id=source.start_node_id,
             end_node_id=source.end_node_id, length_ft=length_ft,
             airflow_cfm=source.airflow_cfm, width_in=None, height_in=None,
-            # P6's aggregate segment-K metadata has no typed per-fitting velocity basis.
-            # Keep it out of the pressure calculation; the authoritative typed fitting
-            # engine is applied through the P4 recalculation workflow after schedule review.
-            fitting_k=0.0,
+            # Aggregate K lacks reference-section evidence. Catalog selections
+            # carry explicit geometry and are revalidated against routed sizing.
+            fitting_k=None if source.fitting_catalog is not None else 0.0,
+            fitting_catalog=source.fitting_catalog,
             duct_shape=DuctShape(source.duct_shape),
             diameter_in=None,
         ))

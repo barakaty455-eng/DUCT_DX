@@ -231,7 +231,8 @@ class EngineeringOrchestrator:
         if unknown:
             raise EngineeringWorkflowError(f"Fittings reference unknown segment(s): {', '.join(sorted(unknown))}.")
         for segment_id in fitting_segments:
-            if segment_by_id[segment_id].fitting_k != 0:
+            if (segment_by_id[segment_id].fitting_k != 0
+                    or segment_by_id[segment_id].fitting_catalog is not None):
                 raise EngineeringWorkflowError(
                     f"Segment {segment_id} has legacy ΣK and typed fittings; refusing to count both mechanisms."
                 )
@@ -325,13 +326,22 @@ class EngineeringOrchestrator:
                 legacy_k_segments = tuple(
                     segment.segment_id
                     for segment in network.segments
-                    if segment.fitting_k > 0
+                    if segment.fitting_k is not None and segment.fitting_k > 0
                 )
                 if legacy_k_segments:
                     evidence_reasons.append(
                         "legacy aggregate ΣK has no fitting-specific source or "
                         "applicability evidence on segment(s): "
                         + ", ".join(sorted(legacy_k_segments))
+                    )
+                catalog_segments = tuple(
+                    segment.segment_id for segment in network.segments
+                    if segment.fitting_catalog is not None
+                )
+                if catalog_segments:
+                    evidence_reasons.append(
+                        "catalog fitting coefficients remain provisional on segment(s): "
+                        + ", ".join(sorted(catalog_segments))
                     )
                 if (
                     evidence_reasons

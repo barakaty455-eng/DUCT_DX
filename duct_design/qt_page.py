@@ -69,6 +69,7 @@ class DuctDesignTab(QWidget):
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
+    catalog_fitting_edit_requested = Signal(str, str, object)
     airflow_allocation_edit_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -112,6 +113,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
+        )
+        self.project_network_workspace.catalog_fitting_edit_requested.connect(
+            self.catalog_fitting_edit_requested
         )
         self.project_network_workspace.airflow_allocation_edit_requested.connect(
             self.airflow_allocation_edit_requested
@@ -274,8 +278,14 @@ class DuctDesignTab(QWidget):
         self.remove_segment_button = QPushButton("Remove selected")
         self.remove_segment_button.setObjectName("secondary")
         self.remove_segment_button.clicked.connect(self._remove_selected_rows)
+        self.catalog_fitting_button = QPushButton("Select catalog fitting")
+        self.catalog_fitting_button.clicked.connect(self._select_catalog_fitting)
+        self.clear_catalog_button = QPushButton("Use manual K")
+        self.clear_catalog_button.clicked.connect(self._clear_catalog_fitting)
         row_actions.addWidget(self.add_segment_button)
         row_actions.addWidget(self.remove_segment_button)
+        row_actions.addWidget(self.catalog_fitting_button)
+        row_actions.addWidget(self.clear_catalog_button)
         row_actions.addStretch(1)
         segment_layout.addLayout(row_actions)
         left.addWidget(segment_group)
@@ -462,6 +472,38 @@ class DuctDesignTab(QWidget):
             self.segment_table.removeRow(row)
         if rows:
             self._mark_stale()
+
+    def _select_catalog_fitting(self):
+        from .catalog_fitting_dialog import CatalogFittingDialog
+
+        row = self.segment_table.currentRow()
+        if row < 0:
+            QMessageBox.warning(self, "Select a segment", "Select a duct segment row first.")
+            return
+        cell = self.segment_table.item(row, 3)
+        dialog = CatalogFittingDialog(self, selection=cell.data(Qt.UserRole))
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        if cell.data(Qt.UserRole) is None and cell.text().strip() and QMessageBox.question(
+            self, "Replace manual K", "Replace this row's manual K with the selected catalog fitting?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        cell.setData(Qt.UserRole, dialog.selection)
+        cell.setText(f"Catalog: {dialog.selection.fitting_id}")
+        self._mark_stale()
+        self.project_changed.emit()
+
+    def _clear_catalog_fitting(self):
+        row = self.segment_table.currentRow()
+        if row < 0:
+            return
+        cell = self.segment_table.item(row, 3)
+        if cell.data(Qt.UserRole) is not None:
+            cell.setData(Qt.UserRole, None)
+            cell.setText("")
+            self._mark_stale()
+            self.project_changed.emit()
 
     def _roughness_material_changed(self, material: str) -> None:
         """Populate exact condition choices without silently choosing one."""
@@ -712,12 +754,20 @@ class DuctDesignTab(QWidget):
                 raise DuctDesignCalculationError(f"Segment row {row + 1} has a blank cell.")
             try:
                 tag = values[0].text().strip() or f"Segment {row + 1}"
+                selection = values[3].data(Qt.UserRole)
+                if selection is not None and values[3].text() != f"Catalog: {selection.fitting_id}":
+                    raise DuctDesignCalculationError(
+                        "Use 'Use manual K' to remove the catalog selection before entering a manual K."
+                    )
                 segments.append(DuctSegmentInput(
                     tag=tag,
                     airflow_cfm=float(values[1].text().replace(",", "")),
                     length_ft=float(values[2].text().replace(",", "")),
-                    fitting_k=float(values[3].text().replace(",", "")),
+                    fitting_k=None if selection is not None else float(values[3].text().replace(",", "")),
+                    fitting_catalog=selection,
                 ))
+            except DuctDesignCalculationError:
+                raise
             except ValueError as exc:
                 raise DuctDesignCalculationError(
                     f"Segment row {row + 1} contains a non-numeric value."
@@ -779,7 +829,7 @@ class DuctDesignTab(QWidget):
                 round_options = self._round_options()
                 results = tuple(
                     size_round_duct(
-                        RoundDuctInput(s.tag, s.airflow_cfm, s.length_ft, s.fitting_k),
+                        RoundDuctInput(s.tag, s.airflow_cfm, s.length_ft, s.fitting_k, s.fitting_catalog),
                         round_options,
                     ) for s in segments
                 )
@@ -863,6 +913,9 @@ class DuctDesignTab(QWidget):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignCenter)
+                sizing = result.sizing_result if isinstance(result, TargetFrictionSearchResult) else result
+                if sizing.catalog_fitting is not None:
+                    item.setToolTip(json.dumps(asdict(sizing.catalog_fitting), indent=2))
                 self.results_table.setItem(row, column, item)
         if target_mode:
             self.status_label.setText(
@@ -871,8 +924,8 @@ class DuctDesignTab(QWidget):
             )
         else:
             self.status_label.setText(
-                f"Sized {len(results)} independent segment(s). Values include only straight friction "
-                "and user-entered ΣK losses; they are not a connected-system pressure calculation."
+                f"Sized {len(results)} independent segment(s). Values include straight friction "
+                "and selected fitting losses; they are not a connected-system pressure calculation."
             )
         return True
 
@@ -992,6 +1045,21 @@ class DuctDesignTab(QWidget):
         """Return engineering inputs and the current result snapshot for project save."""
         return {
             "independent_sizing_shape": self.sizing_shape.currentText(),
+            "independent_segment_rows": [
+                {
+                    "cells": [
+                        self.segment_table.item(row, col).text()
+                        if self.segment_table.item(row, col) else ""
+                        for col in range(4)
+                    ],
+                    "catalog": asdict(selection) if selection is not None else None,
+                }
+                for row in range(self.segment_table.rowCount())
+                for selection in [
+                    self.segment_table.item(row, 3).data(Qt.UserRole)
+                    if self.segment_table.item(row, 3) else None
+                ]
+            ],
             "input_json": self.engineering_input.toPlainText(),
             "fan_boundary_json": self.fan_boundary_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
@@ -1022,6 +1090,27 @@ class DuctDesignTab(QWidget):
         if shape not in {"Rectangular", "Round"}:
             raise ValueError("Saved independent duct shape must be Rectangular or Round.")
         self.sizing_shape.setCurrentText(shape)
+        if "independent_segment_rows" in payload:
+            from .catalog_fitting import catalog_selection_from_mapping
+
+            rows = payload["independent_segment_rows"]
+            if not isinstance(rows, list):
+                raise ValueError("Saved independent segment rows must be a list.")
+            parsed = []
+            for row in rows:
+                cells = row.get("cells") if isinstance(row, dict) else None
+                if not isinstance(cells, list) or len(cells) != 4 or not all(isinstance(c, str) for c in cells):
+                    raise ValueError("Saved independent segment row is invalid.")
+                parsed.append((cells, catalog_selection_from_mapping(row.get("catalog"))))
+            self.segment_table.setRowCount(0)
+            for cells, selection in parsed:
+                index = self.segment_table.rowCount()
+                self.segment_table.insertRow(index)
+                for column, value in enumerate(cells):
+                    item = QTableWidgetItem(value)
+                    if column == 3 and selection is not None:
+                        item.setData(Qt.UserRole, selection)
+                    self.segment_table.setItem(index, column, item)
         self.engineering_input.setPlainText(source)
         fan_boundary_source = payload.get("fan_boundary_json")
         self.fan_boundary_input.setPlainText(

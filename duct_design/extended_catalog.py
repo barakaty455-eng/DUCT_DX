@@ -376,12 +376,15 @@ def get_fitting_coefficient(db_path: str | Path, fitting_id: str):
     try:
         fitting_type = FittingType(row[1])
         reference_velocity = ReferenceVelocity(row[3])
+        k_value = float(row[2])
     except (TypeError, ValueError):
+        return None
+    if isinstance(row[2], bool) or not math.isfinite(k_value) or k_value < 0:
         return None
     return FittingCoefficient(
         coefficient_id=row[0],
         fitting_type=fitting_type,
-        k=float(row[2]),
+        k=k_value,
         reference_velocity=reference_velocity,
         source=CoefficientSource.CATALOG_REFERENCE,
         source_reference=f"{row[7]}:{row[5]} row {row[6]}",

@@ -8,7 +8,11 @@ Colebrook or air-property model.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .catalog_fitting import CatalogFittingSelection, CatalogFittingTrace
 
 try:
     from .catalog import DuctCatalogRepository
@@ -67,7 +71,8 @@ class RoundDuctInput:
     tag: str
     airflow_cfm: float
     length_ft: float
-    fitting_k: float = 0.0
+    fitting_k: float | None = 0.0
+    fitting_catalog: CatalogFittingSelection | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,7 @@ class RoundDuctResult:
     total_modeled_loss_inwg: float
     velocity_pressure_inwg: float
     warnings: tuple[str, ...] = ()
+    catalog_fitting: CatalogFittingTrace | None = None
 
 
 def validate_round_options(options: RoundDuctOptions) -> None:
@@ -125,7 +131,8 @@ def evaluate_round_duct(
     validate_round_options(options)
     _finite_positive("airflow", segment.airflow_cfm)
     _finite_positive("duct length", segment.length_ft)
-    _finite_positive("fitting K", segment.fitting_k, allow_zero=True)
+    from .catalog_fitting import apply_catalog_fitting, validate_fitting_source
+    manual_k = validate_fitting_source(segment.fitting_k, segment.fitting_catalog)
     _finite_positive("duct diameter", diameter_in)
 
     diameter_m = diameter_in * IN_TO_M
@@ -163,14 +170,14 @@ def evaluate_round_duct(
     dynamic_pressure_pa = 0.5 * density * velocity_m_s**2
     length_m = segment.length_ft * FT_TO_M
     straight_loss_pa = friction_factor * (length_m / diameter_m) * dynamic_pressure_pa
-    fitting_loss_pa = segment.fitting_k * dynamic_pressure_pa
+    fitting_loss_pa = manual_k * dynamic_pressure_pa
     friction_gradient_pa_m = straight_loss_pa / length_m
     warnings = (
         ("Transitional Reynolds number: friction estimate requires engineering review.",)
         if transitional
         else ()
     )
-    return RoundDuctResult(
+    result = RoundDuctResult(
         tag=segment.tag,
         airflow_cfm=segment.airflow_cfm,
         length_ft=segment.length_ft,
@@ -186,6 +193,9 @@ def evaluate_round_duct(
         velocity_pressure_inwg=dynamic_pressure_pa / PA_PER_IN_WG,
         warnings=warnings,
     )
+    if segment.fitting_catalog is not None:
+        return apply_catalog_fitting(result, segment.fitting_catalog, density, _airflow_m3_s(1.0))
+    return result
 
 
 def _diameter_candidates(options: RoundDuctOptions):
@@ -201,21 +211,35 @@ def size_round_duct(segment: RoundDuctInput, options: RoundDuctOptions) -> Round
     validate_round_options(options)
     _finite_positive("airflow", segment.airflow_cfm)
     _finite_positive("duct length", segment.length_ft)
-    _finite_positive("fitting K", segment.fitting_k, allow_zero=True)
+    from .catalog_fitting import apply_catalog_fitting, validate_fitting_source
+    validate_fitting_source(segment.fitting_k, segment.fitting_catalog)
+    sizing_segment = replace(segment, fitting_k=0.0, fitting_catalog=None) if segment.fitting_catalog else segment
     feasible = []
     for diameter in _diameter_candidates(options):
-        result = evaluate_round_duct(segment, diameter, options)
+        if segment.fitting_catalog is not None:
+            from .catalog_fitting import matches_catalog_section
+            if not matches_catalog_section(segment.fitting_catalog, diameter_in=diameter):
+                continue
+        result = evaluate_round_duct(sizing_segment, diameter, options)
         if (
             result.velocity_fpm <= options.max_velocity_fpm
             and result.friction_rate_inwg_100ft <= options.max_friction_inwg_100ft
         ):
             feasible.append(result)
     if not feasible:
+        if segment.fitting_catalog is not None:
+            raise DuctDesignCalculationError(
+                "Catalog reference section is outside the permitted sizing grid or design limits."
+            )
         raise DuctDesignCalculationError(
             f"No round diameter within {options.min_diameter_in:g}–"
             f"{options.max_diameter_in:g} in meets velocity and friction limits."
         )
-    return min(feasible, key=lambda item: (item.area_sq_in, item.diameter_in))
+    result = min(feasible, key=lambda item: (item.area_sq_in, item.diameter_in))
+    if segment.fitting_catalog is not None:
+        density, _ = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
+        return apply_catalog_fitting(result, segment.fitting_catalog, density, _airflow_m3_s(1.0))
+    return result
 
 
 def rectangular_equivalent_diameter_in(width_in: float, height_in: float) -> float:
