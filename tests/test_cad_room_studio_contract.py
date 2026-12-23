@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -204,6 +206,110 @@ def test_cancelling_studio_rolls_back_live_canonical_geometry_and_room():
     assert service.find_room(accepted.project_room_id) is None
     assert service.list_rooms("G01") == ()
     dialog.close()
+
+
+def _studio_capture(candidates):
+    return SimpleNamespace(
+        accepted_candidates=tuple(candidates), source_sha256="test-source-hash",
+        resolved_units="m",
+    )
+
+
+def test_studio_keeps_capture_when_room_has_holes_or_prompt_is_cancelled(monkeypatch):
+    from PySide6.QtWidgets import QDialogButtonBox, QMessageBox, QInputDialog
+
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    studio = CADRoomStudioDialog(
+        project_room_service=service, system_id="G01", system_cfm=500,
+        system_name="G01",
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    hole = RoomCandidate(
+        "office-a", "Office A", ((0, 0), (6, 0), (6, 4), (0, 4)),
+        interior_holes_m=(((1, 1), (2, 1), (2, 2), (1, 2)),),
+        source_drawing="sample.dxf", ceiling_height_m=3.0,
+    )
+    studio.cad_page.workspace_result = _studio_capture((hole,))
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a: pytest.fail("single room prompted"))
+    studio._on_cad_accepted()
+    assert warnings and "interior holes" in warnings[-1]
+    assert studio.cad_page.workspace_result is None
+    assert not studio.cad_page.adapter._closed
+    assert studio.pages.currentWidget() is studio.cad_page
+    assert studio.cad_page.buttons.button(QDialogButtonBox.Cancel) is None
+    assert studio.buttons.button(QDialogButtonBox.Cancel) is not None
+
+    first, second = _candidate(), _candidate()
+    studio.cad_page.workspace_result = _studio_capture((first, second))
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a: ("", False))
+    studio._on_cad_accepted()
+    assert studio.cad_page.workspace_result is None
+    assert not studio.cad_page.adapter._closed
+
+    studio.cad_page.workspace_result = _studio_capture((_candidate(height=None),))
+    monkeypatch.setattr(QInputDialog, "getDouble", lambda *a: (0.0, False))
+    studio._on_cad_accepted()
+    assert studio.cad_page.workspace_result is None
+    assert service.list_rooms("G01") == ()
+    studio.reject()
+    app.processEvents()
+
+
+def test_studio_accepts_single_room_without_picker(monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    app = QApplication.instance() or QApplication([])
+    service = ProjectRoomService()
+    studio = CADRoomStudioDialog(
+        project_room_service=service, system_id="G01", system_cfm=500,
+        system_name="G01",
+    )
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a: pytest.fail("single room prompted"))
+    studio.cad_page.workspace_result = _studio_capture((_candidate(),))
+    studio._on_cad_accepted()
+    assert studio.project_room is not None
+    assert studio.pages.currentWidget() is studio._designer
+    studio.reject()
+    app.processEvents()
+
+
+def test_real_office_with_hole_keeps_studio_drawing_and_rooms(monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    app = QApplication.instance() or QApplication([])
+    studio = CADRoomStudioDialog(
+        project_room_service=ProjectRoomService(), system_id="G01",
+        system_cfm=500, system_name="G01",
+    )
+    adapter = studio.cad_page.adapter
+    drawing = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final/sample_real_plan.dxf"
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    try:
+        adapter.import_dxf(drawing)
+        monkeypatch.setattr(adapter._cad_module.DetectPreviewDialog, "exec", lambda self: QDialog.Accepted)
+        adapter.viewer.a_detect.trigger()
+        deadline = time.monotonic() + 30
+        while getattr(adapter.viewer, "_worker", None) is not None and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.02)
+        assert getattr(adapter.viewer, "_worker", None) is None
+        row = next(i for i, room in enumerate(adapter.viewer.rooms) if room.name == "Office A")
+        assert adapter.viewer.rooms[row].holes
+        adapter.viewer.table.selectRow(row)
+        studio.cad_page.accept_workspace()
+        assert warnings and "interior holes" in warnings[-1]
+        assert not adapter._closed
+        assert adapter.viewer.drawing is not None
+        assert len(adapter.viewer.rooms) == 3
+        assert "Detect Rooms" in studio.cad_page.selection_status.text()
+    finally:
+        studio.reject()
+        app.processEvents()
 
 
 def test_canonical_room_id_exists_before_designer_room_data_is_built():

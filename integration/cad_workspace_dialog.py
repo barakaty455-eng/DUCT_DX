@@ -28,12 +28,13 @@ class CADWorkspaceResult:
 class CADWorkspaceDialog(QDialog):
     """Capture-only wrapper; it never mutates application room state."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, embedded=False):
         super().__init__(parent)
         self.setWindowTitle("CAD Room Workspace")
         self.resize(1350, 850)
         # Keep QDialog.result() callable; the captured payload has its own name.
         self.workspace_result: Optional[CADWorkspaceResult] = None
+        self.embedded = embedded
         self._close_pending = False
         self.adapter = CadViewerAdapter(self)
         # The embedded viewer's Open action bypasses the engineering import
@@ -63,10 +64,12 @@ class CADWorkspaceDialog(QDialog):
         layout.addWidget(self.import_button)
         layout.addWidget(self.adapter.viewer, 1)
         self.adapter.viewer.table.itemSelectionChanged.connect(self._update_selection_status)
-        self.selection_status = QLabel("No drawing loaded. Select room rows in the CADViewer table.")
+        self.selection_status = QLabel(
+            "Import a drawing, then use Detect Rooms or Draw Room. Select a room row to continue.")
         self.selection_status.setWordWrap(True)
         layout.addWidget(self.selection_status)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.NoButton if embedded else QDialogButtonBox.Cancel)
         self.accept_button = self.buttons.addButton("Accept selected rooms", QDialogButtonBox.AcceptRole)
         self.accept_button.setEnabled(False)
         self.buttons.rejected.connect(self.reject)
@@ -117,6 +120,13 @@ class CADWorkspaceDialog(QDialog):
             f"{len(rows)} room(s) selected. Review geometry, holes, and measurements in CADViewer."
             if rows else "No rooms selected. Select one or more room rows before accepting."
         )
+        self._update_accept_state()
+
+    def resume_capture(self):
+        """Keep the loaded drawing available when Studio cannot use a room."""
+        self.workspace_result = None
+        self.selection_status.setText(
+            "Use Detect Rooms or Draw Room, then select a supported room in the table.")
         self._update_accept_state()
 
     def _update_accept_state(self):
@@ -214,6 +224,11 @@ class CADWorkspaceDialog(QDialog):
             QMessageBox.information(
                 self, "CAD operation in progress",
                 "Wait for the CAD operation to finish before accepting rooms.")
+            return
+        if self.embedded:
+            # Studio may need the drawing again if the chosen room is unsupported
+            # or a prompt is cancelled. Keep the viewer and its document alive.
+            self.accepted.emit()
             return
         self.adapter.close()
         super().accept()
