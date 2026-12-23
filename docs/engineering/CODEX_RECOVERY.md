@@ -250,3 +250,35 @@ Fetch and remote inspection confirmed main matched.
   Commit `c28ff5164c6777a6a75237ce6c250c3fa7f6892a` contains the updated test
   and checkpoint and is pushed to `origin/fix/review-findings-and-tabs-ui`.
   Keep `G13.csv` untracked and unstaged.
+
+## Final integration audit continuation — 2026-12-23
+
+- Verified `origin/fix/review-findings-and-tabs-ui` matched local HEAD
+  `9649322f706e8a0fc57cef0806179abb8a37cad6`; `origin/main` remains
+  `5840490ecf7340960500cbe178f961b4e261b4fd`.
+- Implemented out-of-range performance withholding in `diffuser_calculator.py`:
+  `performance()` now returns no pressure/throw/NC engineering metrics outside
+  published limits. `evaluate_layout()` skips invalid catalog models;
+  `rank_options()` filters invalid candidates; calculation/placement consumers
+  reject invalid results. Endpoints and in-range interpolation are unchanged.
+- Added regression coverage in `tests/test_diffuser_catalog_records.py` for
+  missing invalid metrics, rank and fixed-layout rejection, and automatic
+  layout rejection. Updated `tests/test_engineering_regressions.py` to use an
+  in-range operating point for its unrelated geometry assertion.
+- Full suites after final code/test changes: Python 3.11.9 `2246 passed, 5
+  skipped, 0 failed`, 1 `fitz` FutureWarning, pytest 145.59s, exit 0; Python
+  3.12.8 `2246 passed, 5 skipped, 0 failed`, same warning, pytest 144.00s,
+  exit 0. Logs are `/tmp/DUCT_DX_review/final-final-py311.log` and
+  `/tmp/DUCT_DX_review/final-final-py312.log`.
+- A Python 3.11 run before the latest test synchronization crashed during
+  teardown while the DXF parser QThread was unwinding. The stale-import test
+  now joins the worker and processes queued cleanup before closing. The test
+  passed three consecutive focused runs; both final full suites passed.
+- Focused suite `PYTHONPATH=tests python -m pytest -q tests/test_diffuser*.py
+  tests/test_room_designer_engineering.py tests/test_p4*.py`: 241 passed.
+- Ruff, source-only compileall, and `git diff --check` passed after current
+  code/tests. `G13.csv` remains identical to `/tmp/DUCT_DX_review/G13.csv`.
+- Added `docs/engineering/FINAL_ENGINEERING_INTEGRATION_AUDIT.md`. Merge
+  remains blocked: the complete CAD revision manifest has no production UI
+  caller and stable complete inventory confirmation, and P4/Legacy diffuser
+  eligibility remains separate. Do not merge or claim engineering completion.
