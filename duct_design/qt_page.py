@@ -38,6 +38,7 @@ from .engine import (
     run_design,
 )
 from .round import RoundDuctInput, RoundDuctOptions, RoundDuctResult, size_round_duct
+from .fan.qt_editor import FanBoundaryEditor
 from .target_friction import (
     TargetFrictionSearchRequest,
     TargetFrictionSearchResult,
@@ -175,10 +176,8 @@ class DuctDesignTab(QWidget):
         fan_boundary_help.setWordWrap(True)
         fan_boundary_help.setObjectName("hint")
         fan_boundary_layout.addWidget(fan_boundary_help)
-        self.fan_boundary_input = QPlainTextEdit()
+        self.fan_boundary_input = FanBoundaryEditor()
         self.fan_boundary_input.setObjectName("fanBoundaryInventoryInput")
-        self.fan_boundary_input.setTabChangesFocus(False)
-        self.fan_boundary_input.setMinimumHeight(150)
         self.fan_boundary_input.setPlainText(self._default_fan_boundary_json())
         fan_boundary_layout.addWidget(self.fan_boundary_input)
         network_layout.addWidget(fan_boundary_group)

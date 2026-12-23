@@ -133,3 +133,21 @@ Independent sizing full suites passed on 3.11.9 and 3.12.8 with 2204 passed,
 
 Project Networks report full suites passed on 3.11.9 and 3.12.8 with 2205
 passed, 5 skipped, 1 warning each, exit 0.
+
+## Fan Boundary form
+
+- Project Networks reporting pushed as
+  `5545cd9daa79c0489cf2f16f1b1930989c8c8af0`; remote verified.
+- Replaced the raw Fan Boundary JSON box with structured controls for
+  reference planes, velocities, inventory, reviewed classes and attributed
+  pressure contributions. The existing JSON project representation and
+  engineering validator remain in use.
+- Focused editor, inventory, runtime and UI tests passed 49 tests.
+  Inspected `/tmp/ductdx-fan-boundary-1366.png` at 1366×768.
+- Ruff and diff checks passed. Full-suite validation is next.
+
+Fan Boundary validation passed in an isolated copy of main plus the form
+changes, before Auto Design changes. Python 3.12.8 full suite reported
+2207 passed, 5 skipped, 1 warning, exit 0. Log
+`/tmp/ductdx-fan-only-full.log`. The earlier combined runs terminated
+before their summaries and are not counted as passing.
