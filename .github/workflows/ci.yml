@@ -227,6 +227,8 @@ jobs:
           echo "EXPECTED_IMPORTS=$(paste -sd, "$RUNNER_TEMP/expected_imports.txt")" >> "$GITHUB_ENV"
 
       - name: Install wheel in a clean virtual environment
+        env:
+          EZDXF_DISABLE_C_EXT: "1"
         run: |
           python -m venv "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}"
           WHEEL_PY="$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/python"
