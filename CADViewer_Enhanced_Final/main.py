@@ -1,6 +1,8 @@
 import csv
+import gc
 import math
 import sys
+import threading
 from collections import Counter
 
 import numpy as np
@@ -172,9 +174,41 @@ def prepare_render_data(drawing, snap_data=None):
     }
 
 class Worker(QThread):
-    """Runs a heavy function off the GUI thread so the window never freezes."""
+    """Runs a heavy function off the GUI thread so the window never freezes.
+
+    Cyclic GC is paused while native CAD work runs in a QThread. Python GC may
+    otherwise finalize GUI-owned Qt wrappers on this worker thread. The
+    process-wide reference count keeps GC paused until every CAD worker has
+    fully stopped; the final collection runs on the GUI thread in cleanup().
+    """
     finished_ok = Signal(object)
     failed = Signal(str)
+    _gc_lock = threading.Lock()
+    _gc_active_workers = 0
+    _gc_restore_enabled = False
+
+    @classmethod
+    def pause_gc(cls):
+        with cls._gc_lock:
+            if cls._gc_active_workers == 0:
+                cls._gc_restore_enabled = gc.isenabled()
+                if cls._gc_restore_enabled:
+                    gc.disable()
+            cls._gc_active_workers += 1
+
+    @classmethod
+    def resume_gc(cls):
+        collect = False
+        with cls._gc_lock:
+            if cls._gc_active_workers <= 0:
+                return
+            cls._gc_active_workers -= 1
+            if cls._gc_active_workers == 0 and cls._gc_restore_enabled:
+                gc.enable()
+                cls._gc_restore_enabled = False
+                collect = True
+        if collect:
+            gc.collect()
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
@@ -1788,6 +1822,9 @@ class Main(QMainWindow):
         for act in action_states:
             act.setEnabled(False)
         w = Worker(fn, self)
+        # Disable cyclic collection before the native thread starts. A shared
+        # reference count handles multiple CAD viewers importing concurrently.
+        w.pause_gc()
         self._worker = w
 
         def cleanup():
@@ -1797,6 +1834,9 @@ class Main(QMainWindow):
             # reference; otherwise closing the parent can destroy a still-
             # finishing QThread and crash the interpreter.
             w.wait()
+            # Re-enable and collect only after the native worker has stopped,
+            # so Python finalizers for Qt-owned objects run on the GUI thread.
+            w.resume_gc()
             QApplication.restoreOverrideCursor()
             # Restore each action's prior policy state. Embedded CAD Room
             # Studio intentionally disables direct Open to enforce engineering import.
