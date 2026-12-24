@@ -70,5 +70,6 @@ __all__ = [
     "circular_jet_entrainment_ratio", "coanda_separation_distance",
     "direction_from_yaw_pitch", "slot_jet_entrainment_ratio",
     "zone3_jet_decay", "zone4_50fpm_throw_estimate",
-    "evaluate_selected_diffuser_screening",
+    "evaluate_selected_diffuser_screening", "ADPIResult", "ADPIPointResult",
+    "OccupiedZoneMeasurement", "calculate_adpi",
 ]
