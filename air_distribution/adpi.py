@@ -108,8 +108,6 @@ def calculate_adpi(
         tx = _finite(f"{sample_id}.air_temperature_c", row.air_temperature_c)
         velocity = _finite(f"{sample_id}.air_velocity_m_s", row.air_velocity_m_s)
         tc = _finite(f"{sample_id}.control_temperature_c", row.control_temperature_c)
-        if min(x, y, z) < 0.0:
-            raise ValueError(f"{sample_id}: occupied-zone coordinates cannot be negative")
         if velocity < 0.0:
             raise ValueError(f"{sample_id}: air velocity cannot be negative")
         if not isinstance(row.occupied_zone, bool):
@@ -143,7 +141,7 @@ def calculate_adpi(
         valid_occupied_zone_points=len(results),
         points=tuple(results),
         method="measured_occupied_zone_effective_draft_temperature",
-        reference="ASHRAE HVAC Applications, Chapter 57, Room Air Distribution; edition/page verification required",
+        reference="ASHRAE HVAC Applications 2015, Chapter 57, Room Air Distribution; verify equation/page against controlled copy",
         threshold_percent=threshold,
         warnings=(
             "ADPI is calculated only from the supplied measured occupied-zone points.",
