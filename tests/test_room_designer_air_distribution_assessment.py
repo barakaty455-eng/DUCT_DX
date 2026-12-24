@@ -88,8 +88,6 @@ def test_room_designer_shows_separate_air_distribution_assessment_states(designe
 def test_csv_measurements_calculate_and_display_adpi_then_invalidate(
     designer, monkeypatch, tmp_path,
 ):
-    import room_designer
-
     csv_path = tmp_path / "occupied_zone.csv"
     csv_path.write_text(
         "sample_id,x_m,y_m,z_m,air_temperature_c,air_velocity_m_s,"
