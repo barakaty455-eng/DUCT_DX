@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSplitter,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -2523,7 +2524,11 @@ class RoomDesignerDialog(QDialog):
         cmd_layout.addWidget(btn_cmd_close)
         right_layout.addWidget(cmd_bar)
 
-        splitter.addWidget(left_widget)
+        left_scroll = QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setWidget(left_widget)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        splitter.addWidget(left_scroll)
         splitter.addWidget(right_container)
         splitter.setSizes([380, 960])
         root.addWidget(splitter)
