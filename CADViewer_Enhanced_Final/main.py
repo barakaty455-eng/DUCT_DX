@@ -179,7 +179,7 @@ class Worker(QThread):
     Cyclic GC is paused while native CAD work runs in a QThread. Python GC may
     otherwise finalize GUI-owned Qt wrappers on this worker thread. The
     process-wide reference count keeps GC paused until every CAD worker has
-    fully stopped; the final collection runs on the GUI thread in cleanup().
+    fully stopped; automatic collection then resumes on the GUI thread.
     """
     finished_ok = Signal(object)
     failed = Signal(str)
@@ -198,17 +198,16 @@ class Worker(QThread):
 
     @classmethod
     def resume_gc(cls):
-        collect = False
         with cls._gc_lock:
             if cls._gc_active_workers <= 0:
                 return
             cls._gc_active_workers -= 1
             if cls._gc_active_workers == 0 and cls._gc_restore_enabled:
+                # Do not force a full collection here: re-enabling GC lets
+                # normal allocations collect on the GUI thread without
+                # adding a long synchronous pause to CAD import completion.
                 gc.enable()
                 cls._gc_restore_enabled = False
-                collect = True
-        if collect:
-            gc.collect()
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
