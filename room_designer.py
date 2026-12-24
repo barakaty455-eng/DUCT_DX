@@ -2180,6 +2180,7 @@ class RoomDesignerDialog(QDialog):
                 self.plan.face_half_extent_m = None
             return
 
+        previous_operating_signature = self.active_operating_point_signature
         from room_designer_engineering import resolve_room_designer_throw
 
         decision = resolve_room_designer_throw(
@@ -2207,6 +2208,16 @@ class RoomDesignerDialog(QDialog):
             )
         else:
             self.active_operating_point_signature = ""
+        if (
+            previous_operating_signature
+            and previous_operating_signature != self.active_operating_point_signature
+            and self.room.air_distribution_measurements
+        ):
+            self.room.air_distribution_measurements_stale = True
+            self.room.air_distribution_measurement_result = {
+                **self.room.air_distribution_measurement_result,
+                "status": "stale",
+            }
         for placement in self.room.diffusers:
             if (
                 placement.diffuser_option_key != self.active_option_key
@@ -3317,7 +3328,7 @@ class RoomDesignerDialog(QDialog):
                 "Geometric Coverage: NOT CALCULATED — validated diffuser jet envelopes are not connected to this room.\n"
                 f"{adpi_line}\n"
                 "Jet Interaction: NOT VERIFIED — geometric overlap or momentum screening is not a validated room-flow solution.\n"
-                "Reference control: ASHRAE Fundamentals source edition must be verified against the controlled handbook copy."
+                "Reference warning: Room Designer method IDs currently cite Fundamentals 2025; the locally reviewed copy is 2017. Confirm edition/page equivalence before issuing a formal reference."
             )
 
         self.lbl_stats.setText(
