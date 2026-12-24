@@ -86,7 +86,6 @@ jobs:
       - name: Focused Air Distribution regression tests
         env:
           QT_QPA_PLATFORM: offscreen
-          EZDXF_DISABLE_C_EXT: "1"
         run: >-
           python -m pytest -q
           tests/test_air_distribution_adpi.py
