@@ -39,9 +39,9 @@ P02,3.0,2.0,1.1,24.2,0.20,24.0,true
 P03,4.0,2.0,1.1,24.4,0.36,24.0,true
 ```
 
-All occupied-zone rows in one import must use the same `control_temperature_c`. Coordinates are stored in metres, temperature in °C, and velocity in m/s. `occupied_zone` accepts true/false, 1/0, or yes/no. The user is responsible for ensuring the points follow the applicable measurement standard and occupied-zone sampling protocol.
+All occupied-zone rows in one import must use the same `control_temperature_c`. Coordinates are stored in metres in the same XY plan coordinate frame as the current Room Designer room boundary; Z is measured upward from the room floor. Temperature is in °C and velocity in m/s. Occupied-zone XY points must lie inside the current room polygon and Z must lie between floor and ceiling. `occupied_zone` accepts true/false, 1/0, or yes/no. The user is responsible for ensuring the points follow the applicable measurement standard and occupied-zone sampling protocol.
 
-Imported measurement rows and their calculation result are persisted with the Room. If room geometry, ceiling height, or diffuser placements change, the stored ADPI is marked **STALE** and must be re-measured/re-imported. A change in the selected diffuser operating point also invalidates the stored result.
+Imported measurement rows, room-geometry context, selected diffuser operating-point signature, and calculation result are persisted with the Room. On reload, the assessment is checked against the current room geometry and diffuser operating point. If room geometry, ceiling height, or diffuser placements change, the stored ADPI is marked **STALE** and must be re-measured/re-imported. A change in the selected diffuser operating point also invalidates the stored result.
 
 ## ASHRAE Fundamentals edition mismatch
 
