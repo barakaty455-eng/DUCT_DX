@@ -80,11 +80,13 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
+          EZDXF_DISABLE_C_EXT: "1"
         run: python -m pytest -q -rs
 
       - name: Benchmark synchronous real-world DXF baseline
         env:
           QT_QPA_PLATFORM: offscreen
+          EZDXF_DISABLE_C_EXT: "1"
         run: |
           python tests/benchmarks/benchmark_real_dxf_import.py \
             tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
@@ -93,6 +95,7 @@ jobs:
       - name: Benchmark complete real-world DXF import
         env:
           QT_QPA_PLATFORM: offscreen
+          EZDXF_DISABLE_C_EXT: "1"
         run: |
           python tests/benchmarks/benchmark_real_dxf_import.py \
             tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
@@ -101,6 +104,7 @@ jobs:
       - name: Run CADViewer performance acceptance suite
         env:
           QT_QPA_PLATFORM: offscreen
+          EZDXF_DISABLE_C_EXT: "1"
         run: |
           for run in 1 2; do
             echo "CADViewer acceptance run ${run}/2"
