@@ -218,9 +218,9 @@ class Worker(QThread):
 
     def run(self):
         try:
-            self.result = self.fn()
-        except Exception as ex:          # handled by the GUI thread after join
-            self.error = ex
+            self.finished_ok.emit(self.fn())
+        except Exception as ex:          # shown to the user by the GUI thread
+            self.failed.emit(str(ex))
 
 
 class EmptyState(QWidget):
@@ -1831,30 +1831,33 @@ class Main(QMainWindow):
 
         def cleanup():
             # QThread.finished is emitted just before the native thread has
-            # completely returned. Join it before exposing the result to GUI
-            # callbacks: those callbacks may immediately schedule another task.
+            # completely returned. Join it here before dropping the last
+            # application reference; otherwise closing the parent can destroy
+            # a still-finishing QThread and crash the interpreter.
             w.wait()
-            if self._worker is w:
-                self._worker = None
+            # Re-enable and collect only after the native worker has stopped,
+            # so Python finalizers for Qt-owned objects run on the GUI thread.
+            w.resume_gc()
             QApplication.restoreOverrideCursor()
             # Restore each action's prior policy state. Embedded CAD Room
             # Studio intentionally disables direct Open to enforce engineering import.
             for act, was_enabled in action_states.items():
                 act.setEnabled(was_enabled)
-            # Re-enable and collect only after the native worker has stopped,
-            # so Python finalizers for Qt-owned objects run on the GUI thread.
-            w.resume_gc()
-            if w.error is not None:
-                message = str(w.error)
-                if on_error is not None:
-                    on_error(message)
-                else:
-                    QMessageBox.critical(self, "Error", message)
-            else:
-                on_done(w.result)
+            if self._worker is w:
+                self._worker = None
 
-        # Deliver the result only after QThread.finished and wait(); this avoids
-        # starting a new import while the previous QThread is still registered.
+        # Result/error handlers run on the GUI thread, but cleanup is tied to
+        # QThread.finished so closeEvent never mistakes an emitted result for
+        # a fully stopped thread.
+        # These handlers touch Qt widgets and viewer state. The slots are
+        # local Python callables, so make the thread boundary explicit.
+        w.finished_ok.connect(on_done, Qt.ConnectionType.QueuedConnection)
+        w.failed.connect(
+            lambda msg: (
+                on_error(msg) if on_error is not None
+                else QMessageBox.critical(self, "Error", msg)),
+            Qt.ConnectionType.QueuedConnection,
+        )
         w.finished.connect(cleanup, Qt.ConnectionType.QueuedConnection)
         w.finished.connect(w.deleteLater)
         w.start()
