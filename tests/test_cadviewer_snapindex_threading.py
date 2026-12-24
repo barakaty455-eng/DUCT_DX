@@ -476,3 +476,27 @@ def test_view_hover_highlights_without_changing_multirow_table_selection(qapp):
     after = tuple(index.row() for index in table.selectionModel().selectedRows())
     assert after == before
     assert highlighted[-1] == (2, False)
+
+
+def test_worker_gc_pause_is_reference_counted_and_restored():
+    """Concurrent CAD workers keep cyclic GC paused until the last worker exits."""
+    import gc
+
+    from CADViewer_Enhanced_Final.main import Worker
+
+    was_enabled = gc.isenabled()
+    if not was_enabled:
+        gc.enable()
+    try:
+        Worker.pause_gc()
+        assert not gc.isenabled()
+        Worker.pause_gc()
+        Worker.resume_gc()
+        assert not gc.isenabled()
+        Worker.resume_gc()
+        assert gc.isenabled()
+    finally:
+        if was_enabled:
+            gc.enable()
+        else:
+            gc.disable()
