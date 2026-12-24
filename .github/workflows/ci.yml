@@ -110,7 +110,7 @@ jobs:
           "$WHEEL_PY" -m pip install dist/*.whl
           mkdir -p "$RUNNER_TEMP/hvac-wheel-import"
           cd "$RUNNER_TEMP/hvac-wheel-import"
-          "$WHEEL_PY" -I -c "import main, project_persistence, room_designer"
+          "$WHEEL_PY" -I -c "import main, project_persistence, room_designer, air_distribution.adpi"
 
       - name: Start and close the installed-wheel GUI
         env:
@@ -149,6 +149,7 @@ jobs:
 
           expected = set()
           package_roots = (
+              root / "air_distribution",
               root / "duct_design",
               root / "hap",
               root / "integration",
@@ -207,6 +208,7 @@ jobs:
           from pathlib import Path
           root = Path.cwd()
           for package_root in (
+                  root / "air_distribution",
                   root / "duct_design",
                   root / "hap",
                   root / "integration",
