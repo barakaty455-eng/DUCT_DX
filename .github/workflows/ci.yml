@@ -94,38 +94,6 @@ jobs:
           tests/test_air_distribution_room_scenarios.py
           tests/test_room_designer_engineering.py
 
-      - name: Run tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q -rs
-
-      - name: Benchmark synchronous real-world DXF baseline
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          python tests/benchmarks/benchmark_real_dxf_import.py \
-            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
-            --mode sync --units m --timeout 300
-
-      - name: Benchmark complete real-world DXF import
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          python tests/benchmarks/benchmark_real_dxf_import.py \
-            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
-            --mode async --units m --timeout 300 --max-gui-gap 2.0
-
-      - name: Run CADViewer performance acceptance suite
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          for run in 1 2; do
-            echo "CADViewer acceptance run ${run}/2"
-            python tests/benchmarks/cadviewer_performance_acceptance.py \
-              --profile ci --timeout 300 --max-gui-gap 2.0 \
-              --max-rss-delta-mib 900 --max-live-rss-growth-mib 256
-          done
-
       - name: Ruff lint
         run: python -m ruff check .
 
@@ -281,3 +249,45 @@ jobs:
           # The console script must validate the packaged database without any
           # external --db path. This guards the wheel resource layout.
           "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db" --validate-only
+
+      - name: Upload verified distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: DUCT_DX-distributions-python-${{ matrix.python-version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q -rs
+
+      - name: Benchmark synchronous real-world DXF baseline
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/benchmarks/benchmark_real_dxf_import.py \
+            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
+            --mode sync --units m --timeout 300
+
+      - name: Benchmark complete real-world DXF import
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/benchmarks/benchmark_real_dxf_import.py \
+            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
+            --mode async --units m --timeout 300 --max-gui-gap 2.0
+
+      - name: Run CADViewer performance acceptance suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          for run in 1 2; do
+            echo "CADViewer acceptance run ${run}/2"
+            python tests/benchmarks/cadviewer_performance_acceptance.py \
+              --profile ci --timeout 300 --max-gui-gap 2.0 \
+              --max-rss-delta-mib 900 --max-live-rss-growth-mib 256
+          done
+
