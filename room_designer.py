@@ -2447,6 +2447,12 @@ class RoomDesignerDialog(QDialog):
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(Qt.TextSelectableByMouse)
         air_layout.addWidget(self.lbl_air_distribution)
+        self.tbl_adpi_points = QTableWidget(0, 4)
+        self.tbl_adpi_points.setHorizontalHeaderLabels(
+            ["Point", "TED (°C)", "Velocity (m/s)", "Assessment"])
+        self.tbl_adpi_points.horizontalHeader().setStretchLastSection(True)
+        self.tbl_adpi_points.setMaximumHeight(170)
+        air_layout.addWidget(self.tbl_adpi_points)
         self.btn_import_air_measurements = QPushButton(
             "Import Occupied-Zone Measurements (CSV)")
         self.btn_import_air_measurements.clicked.connect(
@@ -3389,6 +3395,23 @@ class RoomDesignerDialog(QDialog):
                 "Jet Interaction: NOT VERIFIED — geometric overlap or momentum screening is not a validated room-flow solution.\n"
                 "Reference warning: Room Designer method IDs currently cite Fundamentals 2025; the locally reviewed copy is 2017. Confirm edition/page equivalence before issuing a formal reference."
             )
+            point_rows = (
+                [] if r.air_distribution_measurements_stale
+                else r.air_distribution_measurement_result.get("points", [])
+            )
+            self.tbl_adpi_points.setRowCount(len(point_rows))
+            for row_index, point in enumerate(point_rows):
+                values = (
+                    point.get("sample_id", ""),
+                    f"{float(point.get('effective_draft_temperature_c', 0.0)):.3f}",
+                    f"{float(point.get('air_velocity_m_s', 0.0)):.3f}",
+                    "COMFORTABLE" if point.get("comfortable") else ", ".join(
+                        point.get("reasons", ())) or "NOT COMFORTABLE",
+                )
+                for column, value in enumerate(values):
+                    self.tbl_adpi_points.setItem(
+                        row_index, column, QTableWidgetItem(str(value)))
+            self.tbl_adpi_points.setVisible(bool(point_rows))
 
         self.lbl_stats.setText(
             f"Walls Count: {len(r.walls)}\n"
