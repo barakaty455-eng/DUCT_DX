@@ -77,6 +77,23 @@ jobs:
           python build_db.py
           python build_db.py --validate-only
 
+      - name: Ruff lint — Air Distribution assessment changes
+        run: >-
+          python -m ruff check air_distribution/adpi.py air_distribution/__init__.py
+          room_designer.py tests/test_air_distribution_adpi.py
+          tests/test_room_designer_air_distribution_assessment.py
+
+      - name: Focused Air Distribution regression tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >-
+          python -m pytest -q
+          tests/test_air_distribution_adpi.py
+          tests/test_room_designer_air_distribution_assessment.py
+          tests/test_air_distribution_engine.py
+          tests/test_air_distribution_room_scenarios.py
+          tests/test_room_designer_engineering.py
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
