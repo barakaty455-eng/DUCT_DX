@@ -178,6 +178,8 @@ jobs:
               assert "CADViewer_Enhanced_Final/__init__.py" in names
               assert "CADViewer_Enhanced_Final/main.py" in names
               assert "integration/cadviewer_adapter.py" in names
+              assert "ui_shell.py" in names
+              assert "ui_theme.py" in names
               leaked_tests = sorted(
                   name for name in names
                   if name.startswith("CADViewer_Enhanced_Final/tests/")
