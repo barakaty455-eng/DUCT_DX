@@ -102,9 +102,9 @@ def calculate_adpi(
         if not sample_id or sample_id in seen:
             raise ValueError("measurement sample_id values must be non-empty and unique")
         seen.add(sample_id)
-        x = _finite(f"{sample_id}.x_m", row.x_m)
-        y = _finite(f"{sample_id}.y_m", row.y_m)
-        z = _finite(f"{sample_id}.z_m", row.z_m)
+        _finite(f"{sample_id}.x_m", row.x_m)
+        _finite(f"{sample_id}.y_m", row.y_m)
+        _finite(f"{sample_id}.z_m", row.z_m)
         tx = _finite(f"{sample_id}.air_temperature_c", row.air_temperature_c)
         velocity = _finite(f"{sample_id}.air_velocity_m_s", row.air_velocity_m_s)
         tc = _finite(f"{sample_id}.control_temperature_c", row.control_temperature_c)
