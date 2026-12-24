@@ -55,7 +55,7 @@ py-modules = [
   "main", "manual_input", "miraco_loader", "calculation_context", "placement_engine", "project_components",
   "placement_engine_adapter", "project_persistence", "project_reporting", "report_builder",
   "entity_identity",
-  "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
+  "rooftop_loader", "room_designer", "room_geometry", "ui_shell", "ui_theme",
 ]
 package-data = {catalog = ["manufacturers/al_andalosia/2026/*.json", "manufacturers/al_andalosia/2026/*.md"], hap = ["resources/hvac_equipment.sqlite"], duct_design = ["data/units/*.json", "fitting/ashrae_database/data/*.sqlite", "fitting/ashrae_database/data/*.sha256"], hvac_icons = ["assets/*.svg"], CADViewer_Enhanced_Final = [
   "README.md", "README_AR.md", "CHANGELOG.md",
