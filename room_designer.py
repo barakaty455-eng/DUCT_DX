@@ -7,6 +7,7 @@ Features:
   - Export actual room area and diffuser locations to the HVAC system
 """
 
+import csv
 import logging
 import math
 import os
@@ -296,6 +297,9 @@ class Room:
     layout_validation_errors: list[str] = field(default_factory=list)
     engineering_status: str = "PRELIMINARY"
     air_distribution_screening: dict[str, object] = field(default_factory=dict)
+    air_distribution_measurements: list[dict[str, object]] = field(default_factory=list)
+    air_distribution_measurement_result: dict[str, object] = field(default_factory=dict)
+    air_distribution_measurements_stale: bool = False
     dampers: list = field(default_factory=list)
     indoor_units: list = field(default_factory=list)
     outdoor_units: list = field(default_factory=list)
@@ -491,6 +495,9 @@ class Room:
             "layout_validation_errors": list(self.layout_validation_errors),
             "engineering_status": self.engineering_status,
             "air_distribution_screening": dict(self.air_distribution_screening),
+            "air_distribution_measurements": [dict(row) for row in self.air_distribution_measurements],
+            "air_distribution_measurement_result": dict(self.air_distribution_measurement_result),
+            "air_distribution_measurements_stale": self.air_distribution_measurements_stale,
         }
         return data
 
@@ -530,6 +537,13 @@ class Room:
             engineering_status=str(d.get("engineering_status", "PRELIMINARY")),
             air_distribution_screening=dict(
                 d.get("air_distribution_screening", {}) or {}),
+            air_distribution_measurements=[
+                dict(row) for row in (d.get("air_distribution_measurements", []) or [])
+            ],
+            air_distribution_measurement_result=dict(
+                d.get("air_distribution_measurement_result", {}) or {}),
+            air_distribution_measurements_stale=bool(
+                d.get("air_distribution_measurements_stale", False)),
         )
         if legacy_height_migration:
             r.layout_stale = True
@@ -2240,6 +2254,8 @@ class RoomDesignerDialog(QDialog):
     def _invalidate_layout_if_geometry_changed(self):
         signature = self._geometry_signature()
         if signature != self._last_geometry_signature:
+            if self.room.air_distribution_measurements:
+                self.room.air_distribution_measurements_stale = True
             self.plan._revalidate_room_layout()
             self.layout_stale = self.room.layout_stale
             self.layout_validation_errors = list(
@@ -2412,6 +2428,19 @@ class RoomDesignerDialog(QDialog):
         self.lbl_stats.setWordWrap(True)
         res_l.addWidget(self.lbl_stats)
         ll.addWidget(res_box)
+
+        air_box = QGroupBox("Air Distribution Assessment")
+        air_layout = QVBoxLayout(air_box)
+        self.lbl_air_distribution = QLabel()
+        self.lbl_air_distribution.setWordWrap(True)
+        self.lbl_air_distribution.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        air_layout.addWidget(self.lbl_air_distribution)
+        self.btn_import_air_measurements = QPushButton(
+            "Import Occupied-Zone Measurements (CSV)")
+        self.btn_import_air_measurements.clicked.connect(
+            self.import_occupied_zone_measurements)
+        air_layout.addWidget(self.btn_import_air_measurements)
+        ll.addWidget(air_box)
 
         self.lbl_warn = QLabel()
         self.lbl_warn.setWordWrap(True)
@@ -3073,6 +3102,19 @@ class RoomDesignerDialog(QDialog):
             return
         snapshot = deepcopy(self.room.to_dict())
         if snapshot != self._history_current:
+            previous = self._history_current
+            changed_air_inputs = any(
+                snapshot.get(key) != previous.get(key)
+                for key in ("walls", "height", "diffusers")
+            )
+            if changed_air_inputs and self.room.air_distribution_measurements:
+                self.room.air_distribution_measurements_stale = True
+                self.room.air_distribution_measurement_result = {
+                    **self.room.air_distribution_measurement_result,
+                    "status": "stale",
+                }
+                snapshot = deepcopy(self.room.to_dict())
+                self.refresh_metrics()
             self._undo_history.append(self._history_current)
             del self._undo_history[:-100]
             self._redo_history.clear()
@@ -3183,10 +3225,100 @@ class RoomDesignerDialog(QDialog):
             if not blockers else
             "Cannot save layout: " + " ".join(blockers))
 
+    def import_occupied_zone_measurements(self):
+        """Import measured occupied-zone points; never synthesize ADPI from throw."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Occupied-Zone Measurements", "", "CSV Files (*.csv)")
+        if not path:
+            return
+        required = {
+            "sample_id", "x_m", "y_m", "z_m", "air_temperature_c",
+            "air_velocity_m_s", "control_temperature_c", "occupied_zone",
+        }
+        try:
+            from air_distribution.adpi import (
+                OccupiedZoneMeasurement, calculate_adpi,
+            )
+            with open(path, "r", encoding="utf-8-sig", newline="") as stream:
+                reader = csv.DictReader(stream)
+                fields = set(reader.fieldnames or ())
+                missing = sorted(required - fields)
+                if missing:
+                    raise ValueError("CSV is missing required columns: " + ", ".join(missing))
+                rows = []
+                for index, raw in enumerate(reader, start=1):
+                    occupied_raw = str(raw["occupied_zone"]).strip().casefold()
+                    if occupied_raw not in {"true", "false", "1", "0", "yes", "no"}:
+                        raise ValueError(
+                            f"Row {index}: occupied_zone must be true/false, 1/0, or yes/no.")
+                    occupied = occupied_raw in {"true", "1", "yes"}
+                    rows.append(OccupiedZoneMeasurement(
+                        sample_id=str(raw["sample_id"] or f"P{index}").strip(),
+                        x_m=float(raw["x_m"]), y_m=float(raw["y_m"]), z_m=float(raw["z_m"]),
+                        air_temperature_c=float(raw["air_temperature_c"]),
+                        air_velocity_m_s=float(raw["air_velocity_m_s"]),
+                        control_temperature_c=float(raw["control_temperature_c"]),
+                        occupied_zone=occupied,
+                    ))
+            control_values = {
+                round(float(row.control_temperature_c), 6)
+                for row in rows if row.occupied_zone
+            }
+            if len(control_values) != 1:
+                raise ValueError(
+                    "All occupied-zone rows must use one common control_temperature_c.")
+            result = calculate_adpi(rows).to_dict()
+            self.room.air_distribution_measurements = [
+                {
+                    "sample_id": row.sample_id, "x_m": row.x_m, "y_m": row.y_m,
+                    "z_m": row.z_m, "air_temperature_c": row.air_temperature_c,
+                    "air_velocity_m_s": row.air_velocity_m_s,
+                    "control_temperature_c": row.control_temperature_c,
+                    "occupied_zone": row.occupied_zone,
+                } for row in rows
+            ]
+            self.room.air_distribution_measurement_result = result
+            self.room.air_distribution_measurements_stale = False
+            self.refresh_metrics()
+            self._record_room_edit()
+            QMessageBox.information(
+                self, "ADPI Measurement Assessment",
+                f"ADPI = {result['adpi_percent']:.1f}% "
+                f"({result['comfortable_points']}/"
+                f"{result['valid_occupied_zone_points']} occupied-zone points).\n"
+                f"Status: {result['status']}.\n\n"
+                "This is a measured-point assessment, not a CFD prediction or proof "
+                "of unsampled locations.")
+        except (OSError, csv.Error, KeyError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Measurement Import Failed", str(exc))
+
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
         ach_txt = f"{(self.system_cfm * 60.0 / vol_ft3):.1f}" if (vol_ft3 > 0 and self.system_cfm > 0) else "—"
+
+        if not hasattr(self, "lbl_air_distribution"):
+            pass
+        else:
+            throw_status = str(self.active_throw_calculation.get("status") or "NOT AVAILABLE")
+            if r.air_distribution_measurements_stale:
+                adpi_line = "ADPI: STALE — room geometry or selected diffuser data changed; re-import measurements."
+            elif r.air_distribution_measurement_result.get("adpi_percent") is not None:
+                measured = r.air_distribution_measurement_result
+                adpi_line = (
+                    f"ADPI: {float(measured['adpi_percent']):.1f}% — "
+                    f"{measured['comfortable_points']}/{measured['valid_occupied_zone_points']} "
+                    f"occupied-zone points ({measured['status']})."
+                )
+            else:
+                adpi_line = "ADPI: NOT CALCULATED — import measured occupied-zone temperature and velocity points."
+            self.lbl_air_distribution.setText(
+                f"Throw Screening: {throw_status} (preliminary; not product approval)\n"
+                "Geometric Coverage: NOT CALCULATED — validated diffuser jet envelopes are not connected to this room.\n"
+                f"{adpi_line}\n"
+                "Jet Interaction: NOT VERIFIED — geometric overlap or momentum screening is not a validated room-flow solution.\n"
+                "Reference control: ASHRAE Fundamentals source edition must be verified against the controlled handbook copy."
+            )
 
         self.lbl_stats.setText(
             f"Walls Count: {len(r.walls)}\n"
