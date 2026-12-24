@@ -200,10 +200,10 @@ def cancellation_case(app, path: Path, timeout: float) -> dict:
     close_requested = False
     stale_applies: list[str] = []
 
-    def delayed_open(value):
+    def delayed_open(value, *args, **kwargs):
         started.set()
         time.sleep(0.15)
-        return original(value)
+        return original(value, *args, **kwargs)
 
     def guarded_apply(path_value, *args, **kwargs):
         if close_requested:
