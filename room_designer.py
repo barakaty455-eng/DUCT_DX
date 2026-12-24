@@ -3278,7 +3278,43 @@ class RoomDesignerDialog(QDialog):
             if len(control_values) != 1:
                 raise ValueError(
                     "All occupied-zone rows must use one common control_temperature_c.")
+            geometry = self.room.geometry
+            if not geometry.is_valid:
+                raise ValueError("Room geometry must be valid before importing occupied-zone measurements.")
+            vertices = tuple(geometry.vertices)
+
+            def point_in_room(x_value, y_value):
+                inside = False
+                for index, (x1, y1) in enumerate(vertices):
+                    x2, y2 = vertices[(index + 1) % len(vertices)]
+                    cross = (x_value - x1) * (y2 - y1) - (y_value - y1) * (x2 - x1)
+                    dot = (x_value - x1) * (x2 - x1) + (y_value - y1) * (y2 - y1)
+                    length_sq = (x2 - x1) ** 2 + (y2 - y1) ** 2
+                    if abs(cross) <= 1e-8 and -1e-8 <= dot <= length_sq + 1e-8:
+                        return True
+                    if (y1 > y_value) != (y2 > y_value):
+                        crossing_x = x1 + (y_value - y1) * (x2 - x1) / (y2 - y1)
+                        if x_value < crossing_x:
+                            inside = not inside
+                return inside
+
+            for row in rows:
+                if row.occupied_zone:
+                    if not 0.0 <= row.z_m <= self.room.height:
+                        raise ValueError(
+                            f"{row.sample_id}: z_m must lie between room floor and ceiling.")
+                    if not point_in_room(row.x_m, row.y_m):
+                        raise ValueError(
+                            f"{row.sample_id}: XY measurement point lies outside the current room boundary.")
+
             result = calculate_adpi(rows).to_dict()
+            result["room_geometry_signature"] = {
+                "vertices": [[float(x), float(y)] for x, y in vertices],
+                "height_m": float(self.room.height),
+            }
+            result["diffuser_operating_point_signature"] = (
+                self.active_operating_point_signature or None
+            )
             self.room.air_distribution_measurements = [
                 {
                     "sample_id": row.sample_id, "x_m": row.x_m, "y_m": row.y_m,
@@ -3311,6 +3347,24 @@ class RoomDesignerDialog(QDialog):
         if not hasattr(self, "lbl_air_distribution"):
             pass
         else:
+            stored_result = r.air_distribution_measurement_result
+            stored_geometry = stored_result.get("room_geometry_signature")
+            current_geometry = {
+                "vertices": [[float(x), float(y)] for x, y in r.geometry.vertices],
+                "height_m": float(r.height),
+            }
+            stored_operating_signature = stored_result.get(
+                "diffuser_operating_point_signature")
+            context_mismatch = bool(
+                (stored_geometry is not None and stored_geometry != current_geometry)
+                or (stored_operating_signature and
+                    stored_operating_signature != self.active_operating_point_signature)
+            )
+            if context_mismatch:
+                r.air_distribution_measurements_stale = True
+                r.air_distribution_measurement_result = {
+                    **stored_result, "status": "stale",
+                }
             throw_status = str(self.active_throw_calculation.get("status") or "NOT AVAILABLE")
             if r.air_distribution_measurements_stale:
                 adpi_line = "ADPI: STALE — room geometry or selected diffuser data changed; re-import measurements."
